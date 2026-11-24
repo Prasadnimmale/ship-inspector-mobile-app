@@ -1,0 +1,18 @@
+node_modules/
+.expo/
+.expo-export-check/
+dist/
+/android
+/ios
+
+# Local environment (may contain the monitor webhook URL / auth token).
+.env
+.env.local
+
+# API monitor runtime state. CHANGELOG.md and snapshots/ are kept on purpose,
+# because they are the change history.
+api-baseline/monitor/monitor.log
+api-baseline/monitor/monitor.log.1
+api-baseline/monitor/state.json
+api-baseline/monitor/latest-report.md
+api-baseline/monitor/*.tmp-*

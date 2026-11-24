@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "Ship Inspection Platform",
+    "slug": "ship-inspection-expo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "primaryColor": "#0B5CFF",
+    "backgroundColor": "#FFFFFF",
+    "icon": "./assets/images/ship-logo.png",
+    "assetBundlePatterns": [
+      "assets/images/*"
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.shipinspection.inspector",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/ship-logo-adaptive.png",
+        "backgroundColor": "#FFFFFF"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/images/ship-logo.png"
+    },
+    "plugins": [
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Ship Inspection to select photo evidence.",
+          "cameraPermission": "Allow Ship Inspection to capture photo evidence."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/ship-logo.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF"
+        }
+      ],
+      "expo-sharing",
+      "expo-asset",
+      "expo-secure-store",
+      "./plugins/withNetworkSecurityConfig",
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "4a0705e3-e707-45f0-b7ab-a0581d6f34ef"
+      }
+    }
+  }
+}

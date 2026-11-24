@@ -1,0 +1,53 @@
+{
+  "name": "ship-inspection-expo",
+  "version": "1.0.0",
+  "main": "App.js",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "web": "expo start --web",
+    "api:monitor": "node scripts/api-monitor.cjs --once",
+    "api:monitor:dry": "node scripts/api-monitor.cjs --dry-run",
+    "api:monitor:test": "node scripts/api-monitor-selftest.cjs",
+    "api:monitor:install-task": "powershell -ExecutionPolicy Bypass -File scripts/install-monitor-task.ps1",
+    "api:monitor:remove-task": "powershell -ExecutionPolicy Bypass -File scripts/install-monitor-task.ps1 -Remove",
+    "check:connection": "node scripts/check-connection.cjs",
+    "check:assignments": "node scripts/check-assignment-rules.cjs",
+    "check:checklist-lifecycle": "node scripts/check-checklist-lifecycle.cjs"
+  },
+  "dependencies": {
+    "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
+    "@expo/vector-icons": "^15.0.3",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-community/netinfo": "^12.0.1",
+    "@react-navigation/bottom-tabs": "^6.5.20",
+    "@react-navigation/native": "^6.1.17",
+    "@react-navigation/native-stack": "^6.9.26",
+    "expo": "~58.0.21",
+    "expo-asset": "~58.0.19",
+    "expo-blob": "~58.0.0",
+    "expo-file-system": "~58.0.13",
+    "expo-font": "~58.0.11",
+    "expo-image-picker": "~58.0.0",
+    "expo-secure-store": "~58.0.2",
+    "expo-sharing": "~58.0.21",
+    "expo-splash-screen": "~58.0.12",
+    "expo-sqlite": "^58.0.14",
+    "expo-status-bar": "~58.0.0",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-curved-bottom-bar": "^3.5.1",
+    "react-native-safe-area-context": "~5.10.1",
+    "react-native-screens": "~4.30.0",
+    "react-native-svg": "15.16.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.24.0",
+    "@expo/ngrok": "^4.1.3",
+    "babel-preset-expo": "~58.0.0",
+    "metro-react-native-babel-transformer": "^0.77.0",
+    "react-native-svg-transformer": "^1.5.3"
+  },
+  "private": true
+}

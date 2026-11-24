@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Inspector avatar">
+  <!--
+    Profile avatar, redrawn to match the supplied profile-icon artwork:
+    a flat blue disc with a plain white person silhouette (head + shoulders).
+    Geometry was measured from the source image so the proportions match:
+      disc   -> centre (100,100) r=100     (source #006AEC)
+      head   -> centre (99,70.2) r=26.4
+      body   -> shoulders spanning x 49.8..147.6, y 103.3..149.3
+  -->
+
+  <!-- Flat blue disc -->
+  <circle cx="100" cy="100" r="100" fill="#006AEC"/>
+
+  <g fill="#FFFFFF">
+    <!-- Head -->
+    <circle cx="99" cy="70.2" r="26.4"/>
+
+    <!-- Shoulders -->
+    <path d="M98.7 103.3 C118 103.3 147.6 117.5 147.6 140 C147.6 145.8 145.8 149.3 139.5 149.3 L57.9 149.3 C51.6 149.3 49.8 145.8 49.8 140 C49.8 117.5 79.4 103.3 98.7 103.3 Z"/>
+  </g>
+</svg>

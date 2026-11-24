@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Network Security Config to allow cleartext HTTP for development backend.
+     This is required for Android 9+ (API 28+) which blocks cleartext HTTP by default.
+     The backend runs on http://192.168.1.44:4000 (not HTTPS).
+     
+     IMPORTANT: This should ONLY be used for development. For production, the backend
+     MUST use HTTPS with a valid certificate. Never disable certificate validation
+     or allow cleartext HTTP in production builds.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">192.168.1.44</domain>
+    </domain-config>
+    <!-- Base config uses system defaults (HTTPS only) for all other domains -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+</network-security-config>
