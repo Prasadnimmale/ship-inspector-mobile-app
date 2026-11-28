@@ -21,6 +21,8 @@ import {
   fetchDashboardStatsApi,
   fetchDocumentsApi,
   fetchNotificationsApi,
+  fetchProjectsApi,
+  projectImageUrl,
   countUnreadNotifications,
   countDocumentsByGroup,
   mapJobToShip,
@@ -84,6 +86,7 @@ export default function DashboardScreen({ navigation }) {
   } = useInspection();
   const [refreshing, setRefreshing] = useState(false);
   const [stats, setStats] = useState(null);
+  const [projects, setProjects] = useState([]);
   const [liveDocCounts, setLiveDocCounts] = useState(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -132,11 +135,12 @@ export default function DashboardScreen({ navigation }) {
     setError('');
     try {
       const docsPromise = fetchDocumentsApi(token).catch(() => null);
-      const [statsRes, assignedRes, docsRes, notifsRes] = await Promise.all([
+      const [statsRes, assignedRes, projectsRes, docsRes, notifsRes] = await Promise.all([
         fetchDashboardStatsApi(token).catch(() => null),
         fetchAssignedInspectionsApi(token, { inspector: inspectorRef.current }).catch((err) => ({
           __error: err,
         })),
+        fetchProjectsApi(token).catch(() => []),
         docsPromise,
         docsPromise.then((docs) =>
           fetchNotificationsApi(token, {
@@ -162,6 +166,40 @@ export default function DashboardScreen({ navigation }) {
           );
         }
       }
+
+      // Build unified project list from GET /api/v1/projects + any projects embedded on assigned jobs
+      const projectMap = new Map();
+      (Array.isArray(projectsRes) ? projectsRes : []).forEach((p) => {
+        if (!p || p.id == null) return;
+        projectMap.set(String(p.id), {
+          ...p,
+          vessels: Array.isArray(p.vessels) ? p.vessels : [],
+        });
+      });
+      mappedShips.forEach((s) => {
+        if (!s || (!s.projectId && !s.projectTitle)) return;
+        const pKey = s.projectId != null ? String(s.projectId) : `title:${s.projectTitle}`;
+        if (!projectMap.has(pKey)) {
+          projectMap.set(pKey, {
+            id: s.projectId,
+            title: s.projectTitle || 'Assigned Project',
+            description: s.projectDescription || '',
+            status: s.projectStatus || 'active',
+            imageUrl: s.projectImageUrl || s.attachmentImageUrl || null,
+            vessels: [{ id: s.id, name: s.name, imoNumber: s.imo, vesselType: s.type, flagState: s.flag }],
+          });
+        } else {
+          const existing = projectMap.get(pKey);
+          const hasVessel = (existing.vessels || []).some((v) => String(v.id) === String(s.id));
+          if (!hasVessel && s.id != null) {
+            existing.vessels = [
+              ...(existing.vessels || []),
+              { id: s.id, name: s.name, imoNumber: s.imo, vesselType: s.type, flagState: s.flag },
+            ];
+          }
+        }
+      });
+      setProjects(Array.from(projectMap.values()));
 
       const computedDocCounts = countDocumentsByGroup(
         Array.isArray(docsRes) ? docsRes : []
@@ -441,8 +479,92 @@ export default function DashboardScreen({ navigation }) {
           ))}
         </View>
 
-        {/* Recent inspections */}
+        {/* My Projects — tap any project to view the vessels added under that project */}
         <View style={styles.recentHead}>
+          <Text style={styles.recentTitle}>My Projects</Text>
+          <Text style={styles.projectCountBadge}>
+            {projects.length} {projects.length === 1 ? 'Project' : 'Projects'}
+          </Text>
+        </View>
+
+        {loading && !projects.length ? (
+          <View style={styles.loadingBox}>
+            <ActivityIndicator color={BLUE} />
+            <Text style={styles.loadingText}>Loading projects…</Text>
+          </View>
+        ) : null}
+
+        {!loading && !projects.length ? (
+          <View style={styles.emptyBox}>
+            <Feather name="folder" size={18} color={GRAY} />
+            <Text style={styles.emptyText}>No projects assigned yet.</Text>
+          </View>
+        ) : null}
+
+        {projects.map((proj, pIdx) => {
+          const projThumbUri = projectImageUrl(proj.imageUrl);
+          const projVessels = Array.isArray(proj.vessels) ? proj.vessels : [];
+          const vesselNames = projVessels
+            .map((v) => v && v.name)
+            .filter(Boolean)
+            .join(', ');
+          const projStatus = (proj.status || 'active').replace(/_/g, ' ');
+          return (
+            <TouchableOpacity
+              key={proj.id != null ? `proj-${proj.id}` : `proj-idx-${pIdx}`}
+              style={styles.projectCard}
+              onPress={() =>
+                navigation.navigate('ProjectVessels', {
+                  projectId: proj.id,
+                  project: proj,
+                })
+              }
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel={`Open project ${proj.title}`}
+            >
+              {projThumbUri ? (
+                <Image
+                  source={{ uri: projThumbUri }}
+                  style={styles.projectThumb}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={styles.projectIconBox}>
+                  <Feather name="folder" size={22} color={BLUE} />
+                </View>
+              )}
+              <View style={styles.recentInfo}>
+                <View style={styles.recentTopRow}>
+                  <Text style={styles.recentName} numberOfLines={1}>
+                    {proj.title || 'Untitled Project'}
+                  </Text>
+                  <View style={[styles.pill, { backgroundColor: '#E8F0FE' }]}>
+                    <Text style={[styles.pillText, { color: BLUE, textTransform: 'capitalize' }]}>
+                      {projStatus}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.metaRow}>
+                  <Feather name="anchor" size={11} color={BLUE} />
+                  <Text style={[styles.recentMeta, { color: BLUE, fontFamily: FONT_FAMILY.semiBold }]} numberOfLines={1}>
+                    {projVessels.length} Vessel{projVessels.length === 1 ? '' : 's'}
+                    {vesselNames ? ` · ${vesselNames}` : ''}
+                  </Text>
+                </View>
+                {proj.description ? (
+                  <Text style={styles.projectSubDesc} numberOfLines={1}>
+                    {proj.description}
+                  </Text>
+                ) : null}
+              </View>
+              <Feather name="chevron-right" size={18} color={GRAY} />
+            </TouchableOpacity>
+          );
+        })}
+
+        {/* Recent inspections */}
+        <View style={[styles.recentHead, { marginTop: 14 }]}>
           <Text style={styles.recentTitle}>Recent Inspections</Text>
           <TouchableOpacity
             style={styles.viewAll}
@@ -648,6 +770,49 @@ const styles = StyleSheet.create({
   // Recent
   recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   recentTitle: { fontFamily: FONT_FAMILY.extraBold, fontSize: 17, color: BLUE },
+  projectCountBadge: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 12,
+    color: BLUE,
+    backgroundColor: '#EAF2FF',
+    borderWidth: 1,
+    borderColor: '#CFE0FF',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  projectCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F7FAFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#D6E4FF',
+    padding: 11,
+    marginVertical: 5,
+  },
+  projectThumb: {
+    width: 54,
+    height: 54,
+    borderRadius: 10,
+    backgroundColor: '#EAF2FF',
+  },
+  projectIconBox: {
+    width: 54,
+    height: 54,
+    borderRadius: 10,
+    backgroundColor: '#E5F0FF',
+    borderWidth: 1,
+    borderColor: '#CFE0FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  projectSubDesc: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    color: GRAY,
+    marginTop: 3,
+  },
   viewAll: { flexDirection: 'row', alignItems: 'center' },
   viewAllText: { fontFamily: FONT_FAMILY.bold, fontSize: 13.5, color: BLUE },
   recentCard: {

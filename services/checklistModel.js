@@ -1237,7 +1237,13 @@ export function normalizeJob(raw) {
     : isObject(raw.project)
     ? raw.project
     : vesselProjectWithImg || vesselProjects[0] || null;
+  const projectId =
+    (project && project.id != null ? String(project.id) : null) ||
+    (pick(job, ['projectId'], null) != null ? String(pick(job, ['projectId'], null)) : null) ||
+    (pick(raw, ['projectId'], null) != null ? String(pick(raw, ['projectId'], null)) : null);
   const projectTitle = project ? pick(project, ['title', 'name'], null) : pick(job, ['projectTitle'], null);
+  const projectDescription = project ? pick(project, ['description'], null) : null;
+  const projectStatus = project ? pick(project, ['status'], 'active') : null;
   const projectImageUrl =
     (project && pick(project, ['imageUrl', 'attachmentImageUrl'], null)) ||
     (vesselProjectWithImg && vesselProjectWithImg.imageUrl) ||
@@ -1320,7 +1326,10 @@ export function normalizeJob(raw) {
     lockReason: pick(job, ['lockReason'], pick(raw, ['lockReason'], null)),
     verificationComplete: pickRaw(job, ['verificationComplete'], pickRaw(raw, ['verificationComplete'], null)),
     attachmentImageUrl,
+    projectId,
     projectTitle,
+    projectDescription,
+    projectStatus,
     projectImageUrl,
     assignmentReason,
     assignedChecklists,

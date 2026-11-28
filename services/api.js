@@ -977,9 +977,21 @@ export function mapJobToShip(job, index = 0) {
     (job.raw && (job.raw.attachmentImageUrl || (job.raw.project && job.raw.project.imageUrl))) ||
     null;
   const resolvedImg = assignmentImageUrl(rawImg);
+  const projectId =
+    job.projectId ||
+    (job.raw && job.raw.project && job.raw.project.id != null ? String(job.raw.project.id) : null) ||
+    null;
   const projectTitle =
     job.projectTitle ||
     (job.raw && job.raw.project && job.raw.project.title) ||
+    null;
+  const projectDescription =
+    job.projectDescription ||
+    (job.raw && job.raw.project && job.raw.project.description) ||
+    null;
+  const projectStatus =
+    job.projectStatus ||
+    (job.raw && job.raw.project && job.raw.project.status) ||
     null;
   const projectImage = projectImageUrl(
     job.projectImageUrl || (job.raw && job.raw.project && job.raw.project.imageUrl) || null
@@ -1018,7 +1030,10 @@ export function mapJobToShip(job, index = 0) {
     documentVerificationPassed:
       typeof job.documentVerificationPassed === 'boolean' ? job.documentVerificationPassed : null,
     attachmentImageUrl: resolvedImg,
+    projectId,
     projectTitle,
+    projectDescription,
+    projectStatus,
     projectImageUrl: projectImage,
     assignmentReason,
     assignedChecklists,

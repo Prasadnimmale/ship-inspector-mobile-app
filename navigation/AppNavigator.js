@@ -26,6 +26,7 @@ import ChangePasswordScreen from '../screens/ChangePasswordScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
 import DownloadsScreen from '../screens/DownloadsScreen';
 import HelpSupportScreen from '../screens/HelpSupportScreen';
+import ProjectVesselsScreen from '../screens/ProjectVesselsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -147,6 +148,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
         <Stack.Screen name="InspectionDetails" component={InspectionDetailsScreen} options={{ title: 'Inspection Details' }} />
+        <Stack.Screen name="ProjectVessels" component={ProjectVesselsScreen} options={{ title: 'Project Vessels' }} />
         <Stack.Screen name="DocumentVerification" component={DocumentVerificationScreen} options={{ title: 'Document Verification' }} />
         <Stack.Screen name="DocumentReview" component={DocumentReviewScreen} options={{ title: 'Verify Document' }} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} options={{ title: 'Edit Profile' }} />
