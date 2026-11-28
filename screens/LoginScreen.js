@@ -32,7 +32,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function LoginScreen({ navigation }) {
   const { setToken, setInspector, authRestoreError, setAuthRestoreError } = useInspection();
   const { width } = useWindowDimensions();
-  const logoSize = Math.min(180, Math.max(0, width - 48));
+  const logoSize = Math.min(132, Math.max(100, Math.round(width * 0.34)));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -94,7 +94,6 @@ export default function LoginScreen({ navigation }) {
               resizeMode="contain"
               accessibilityLabel="SHIP official logo"
             />
-            <Text style={styles.brandName}>SHIP</Text>
             <Text style={styles.brandSubtitle}>Ship Inspection Platform</Text>
           </View>
           <Text style={styles.title}>Login</Text>

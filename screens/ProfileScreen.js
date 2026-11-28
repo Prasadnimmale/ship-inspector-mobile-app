@@ -116,7 +116,8 @@ export default function ProfileScreen({ navigation }) {
       />
 
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: 28 + insets.bottom }]}
+        style={styles.scroll}
+        contentContainerStyle={[styles.content, { paddingBottom: 120 + insets.bottom }]}
         showsVerticalScrollIndicator={false}
       >
         {/* Avatar + identity */}
@@ -212,7 +213,8 @@ function InfoRow({ icon, label, value }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#FFFFFF' },
-  content: { paddingHorizontal: 16, paddingTop: 20 },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 20 },
 
   identity: { alignItems: 'center' },
   avatarRing: {

@@ -274,7 +274,10 @@ export default function DocumentReviewScreen({ route, navigation }) {
     setAccessBusy(true);
     setAccessMsg('');
     try {
-      const file = await downloadDocumentFileApi(token, doc);
+      const file = await downloadDocumentFileApi(token, doc, {
+        recordDownload: true,
+        inspector,
+      });
       const resolvedMime =
         file.detectedMimeType ||
         doc.mimeType ||

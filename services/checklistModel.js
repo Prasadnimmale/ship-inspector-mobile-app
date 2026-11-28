@@ -133,7 +133,7 @@ const RESPONSE_NOTES_KEYS = ['observationNotes', 'observation', 'remarks', 'comm
 const RESPONSE_READING_KEYS = ['measurementReading', 'reading', 'measurement', 'value'];
 const RESPONSE_PHOTO_KEYS = ['evidencePhotosJson', 'evidencePhotos', 'photos', 'photoUrls', 'photosJson', 'attachments'];
 
-const PART_CODE_KEYS = ['partType', 'part', 'partCode', 'partName', 'sectionPart', 'group'];
+const PART_CODE_KEYS = ['partCode', 'partLabel', 'part', 'partName', 'sectionPart', 'partType', 'group'];
 
 /** Is this object a checklist item? It needs an id and something readable. */
 export function isItemLike(o) {
@@ -191,15 +191,17 @@ function isSectionArray(arr) {
 // ---------------------------------------------------------------------------
 
 /**
- * 'A' / 'B' / 'PART A' / 'PART_A' / 'Part A - General' / 'A.1 General' -> 'A'|'B'|...
+ * 'A' / 'B' / 'C' / 'D' / 'E' / 'PART A' / 'PART_C' / 'Part D - Bulk Carrier' / 'A.1 General' -> 'A'|'B'|'C'|'D'|...
  * Returns null when the value is not a part label (e.g. 'Equipment').
  */
 export function partCodeOf(value) {
   if (value == null) return null;
   const text = String(value).trim();
-  const m = /part[\s_-]*([a-z])\b/i.exec(text);
+  const bracketed = /^\[?\s*part[\s_-]*([a-z]{1,3})\s*\]?/i.exec(text);
+  if (bracketed) return bracketed[1].toUpperCase();
+  const m = /\bpart[\s_-]*([a-z]{1,3})\b/i.exec(text);
   if (m) return m[1].toUpperCase();
-  if (/^[A-Za-z]$/.test(text)) return text.toUpperCase();
+  if (/^[A-Za-z]{1,2}$/.test(text) && text.toUpperCase() !== 'NA') return text.toUpperCase();
   // Section numbers such as "A.1" / "B-2" carry the part letter first.
   const numbered = /^([A-Za-z])[.)\-\d]/.exec(text);
   if (numbered) return numbered[1].toUpperCase();
@@ -422,6 +424,20 @@ function collectResponseRows(root) {
       rows.push(node);
       return;
     }
+    if (isItemLike(node) && isObject(node.currentResponse)) {
+      const itemId = pickRaw(node, ITEM_ID_KEYS);
+      const itemAssignId = pick(node, ['assignmentId', 'checklistAssignmentId']);
+      rows.push({
+        ...node.currentResponse,
+        ...(responseItemId(node.currentResponse) === undefined && itemId != null
+          ? { checklistItemId: itemId }
+          : null),
+        ...(itemAssignId != null &&
+        pick(node.currentResponse, ['assignmentId', 'checklistAssignmentId']) === undefined
+          ? { assignmentId: itemAssignId }
+          : null),
+      });
+    }
 
     // A map keyed by checklist item id: { "<itemId>": { grade, ... } }
     const keys = Object.keys(node);
@@ -526,9 +542,11 @@ export function normalizeChecklist(raw) {
       const secAssignmentId = pickRaw(sec, ['assignmentId', 'checklistAssignmentId'], fallbackAssignmentId);
       const secTemplateId = pickRaw(sec, ['templateId'], fallbackTemplateId);
       const templateTitle = pick(sec, ['templateTitle', 'templateName', 'checklistName'], fallbackTemplateName);
+      const templateCode = pick(sec, ['templateCode', 'code'], null);
       const partRaw = pick(sec, PART_CODE_KEYS);
-      const code = partCodeOf(partRaw);
-      const secName = String(pick(sec, ['title', 'name', 'sectionName'], '') || '');
+      const code = partCodeOf(partRaw) || partCodeOf(sec.title);
+      const rawSecName = String(pick(sec, ['sectionTitle', 'title', 'name', 'sectionName'], '') || '');
+      const secName = rawSecName.replace(/^\[Part\s+[A-Z]+\]\s*/i, '') || rawSecName;
       const partTitle = templateTitle ? String(templateTitle) : partTitleOf(code, null);
       const secId = pickRaw(sec, SECTION_ID_KEYS, null);
 
@@ -553,8 +571,10 @@ export function normalizeChecklist(raw) {
         id: secId == null ? `${groupId}-section-${sIndex}` : String(secId),
         name: secName || partTitle,
         part: code,
+        partLabel: code ? `Part ${code}` : 'Checklist',
         partTitle,
         templateTitle: templateTitle ? String(templateTitle) : '',
+        templateCode: templateCode ? String(templateCode) : '',
         templateId: secTemplateId == null ? null : String(secTemplateId),
         assignmentId: secAssignmentId == null ? null : String(secAssignmentId),
         items: normalized,
@@ -720,17 +740,99 @@ export function normalizeChecklist(raw) {
   const lockReason = pick(root, ['lockReason'], null);
   const job = isObject(root.job) ? normalizeJob(root.job) : null;
 
-  // One summary row per checklist assignment (Part A / Part B) exactly as the
-  // backend reported it.
+  // One summary row per checklist assignment (Part A / Part B / Part C / Part D / ...)
+  // exactly as the backend reported it.
   const assignmentRows = (Array.isArray(root.assignments) ? root.assignments : [])
     .filter(isObject)
-    .map((a) => ({
-      id: pickRaw(a, ['id', 'assignmentId'], null),
-      templateId: pickRaw(a, ['templateId', 'checklistTemplateId'], null),
-      status: pick(a, ['status', 'assignmentStatus'], null),
-      part: partCodeOf(pick(a, PART_CODE_KEYS)),
-      title: pick(a, ['title', 'templateName', 'checklistName'], null),
-    }));
+    .map((a, idx) => {
+      const tmpl = isObject(a.template) ? a.template : null;
+      const pCode =
+        partCodeOf(pick(a, PART_CODE_KEYS)) ||
+        (tmpl ? partCodeOf(pick(tmpl, PART_CODE_KEYS)) : null) ||
+        String.fromCharCode(65 + idx);
+      return {
+        id: pickRaw(a, ['id', 'assignmentId'], null),
+        templateId: pickRaw(a, ['templateId', 'checklistTemplateId'], tmpl ? tmpl.id : null),
+        templateCode: pick(a, ['templateCode', 'code'], tmpl ? tmpl.code : null),
+        status: pick(a, ['status', 'assignmentStatus'], null),
+        partStatus: pick(a, ['partStatus'], null),
+        part: pCode,
+        partLabel: pick(a, ['partLabel'], pCode ? `Part ${pCode}` : null),
+        title: pick(a, ['templateTitle', 'title', 'templateName', 'checklistName'], tmpl ? tmpl.title : null),
+      };
+    });
+
+  // Build ordered `parts` array (Part A, Part B, Part C, Part D, Part E, ...)
+  // grouping sections and items under each assigned checklist part.
+  const partMap = new Map();
+  if (Array.isArray(root.parts) && root.parts.length > 0) {
+    root.parts.forEach((p, idx) => {
+      if (!isObject(p)) return;
+      const pCode = partCodeOf(pick(p, PART_CODE_KEYS)) || String.fromCharCode(65 + idx);
+      const pAssignId = pickRaw(p, ['assignmentId', 'id'], null);
+      const pTemplateId = pickRaw(p, ['templateId'], null);
+      const pKey = pCode || String(pAssignId || pTemplateId || idx);
+      const pTitle =
+        pick(p, ['templateTitle', 'templateName', 'title', 'name']) ||
+        (pCode ? `Part ${pCode} Checklist` : 'Checklist');
+      partMap.set(pKey, {
+        id: pKey,
+        partCode: pCode,
+        code: pCode ? `Part ${pCode}` : 'Checklist',
+        partLabel: pick(p, ['partLabel'], pCode ? `Part ${pCode}` : 'Checklist'),
+        title: String(pTitle),
+        templateTitle: String(pTitle),
+        templateCode: String(pick(p, ['templateCode', 'code'], '') || ''),
+        templateId: pTemplateId == null ? null : String(pTemplateId),
+        assignmentId: pAssignId == null ? null : String(pAssignId),
+        assignmentStatus: pick(p, ['assignmentStatus', 'status'], null),
+        serverStatus: pick(p, ['status'], null),
+        vesselType: pick(p, ['vesselType'], null),
+        sections: [],
+        items: [],
+      });
+    });
+  }
+
+  sections.forEach((s, idx) => {
+    const pCode = s.part || partCodeOf(s.partLabel) || partCodeOf(s.name) || null;
+    const pKey = pCode || s.assignmentId || s.templateId || s.partTitle || `part-${idx}`;
+    if (!partMap.has(pKey)) {
+      const matchedAssign = assignmentRows.find(
+        (a) =>
+          (pCode && a.part === pCode) ||
+          (s.assignmentId != null && String(a.id) === String(s.assignmentId)) ||
+          (s.templateId != null && String(a.templateId) === String(s.templateId))
+      );
+      const resolvedCode = pCode || (matchedAssign && matchedAssign.part) || null;
+      const codeLabel = resolvedCode ? `Part ${resolvedCode}` : s.partTitle || 'Checklist';
+      const titleLabel =
+        s.templateTitle ||
+        (matchedAssign && matchedAssign.title) ||
+        (s.partTitle && s.partTitle !== codeLabel ? s.partTitle : s.name || codeLabel);
+      partMap.set(pKey, {
+        id: pKey,
+        partCode: resolvedCode,
+        code: codeLabel,
+        partLabel: codeLabel,
+        title: String(titleLabel),
+        templateTitle: String(titleLabel),
+        templateCode: String(s.templateCode || (matchedAssign && matchedAssign.templateCode) || ''),
+        templateId: s.templateId || (matchedAssign && matchedAssign.templateId ? String(matchedAssign.templateId) : null),
+        assignmentId: s.assignmentId || (matchedAssign && matchedAssign.id ? String(matchedAssign.id) : null),
+        assignmentStatus: matchedAssign ? matchedAssign.status : null,
+        serverStatus: matchedAssign ? matchedAssign.partStatus : null,
+        vesselType: null,
+        sections: [],
+        items: [],
+      });
+    }
+    const targetPart = partMap.get(pKey);
+    targetPart.sections.push(s);
+    targetPart.items.push(...(s.items || []));
+  });
+
+  const parts = Array.from(partMap.values()).filter((p) => p.items.length > 0 || p.sections.length > 0);
 
   return {
     assignmentId: assignmentId == null ? null : String(assignmentId),
@@ -742,6 +844,7 @@ export function normalizeChecklist(raw) {
     lockReason: lockReason == null ? null : String(lockReason),
     assignmentStatus: assignmentRows.length ? assignmentRows[0].status : null,
     assignments: assignmentRows,
+    parts,
     job,
     sections,
     items,
@@ -1108,6 +1211,86 @@ export function normalizeJob(raw) {
   let id = pickRaw(job, JOB_ID_KEYS);
   if (id === undefined) id = pick(raw, ['jobId', 'inspectionJobId', '_id']);
 
+  const assignmentsList = Array.isArray(job.assignments)
+    ? job.assignments
+    : Array.isArray(raw.assignments)
+    ? raw.assignments
+    : [];
+  const activeAssignmentWithImg =
+    assignmentsList.find((a) => isObject(a) && a.attachmentImageUrl && (!a.status || String(a.status).toLowerCase() === 'active')) ||
+    assignmentsList.find((a) => isObject(a) && a.attachmentImageUrl) ||
+    null;
+  const activeAssignmentWithReason =
+    assignmentsList.find((a) => isObject(a) && a.reason && (!a.status || String(a.status).toLowerCase() === 'active')) ||
+    assignmentsList.find((a) => isObject(a) && a.reason) ||
+    null;
+
+  const vesselProjects = [
+    ...(Array.isArray(vessel.associatedProjects) ? vessel.associatedProjects : []),
+    ...(Array.isArray(vessel.projects) ? vessel.projects : []),
+  ]
+    .filter(isObject)
+    .sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+  const vesselProjectWithImg = vesselProjects.find((p) => Boolean(p.imageUrl));
+  const project = isObject(job.project)
+    ? job.project
+    : isObject(raw.project)
+    ? raw.project
+    : vesselProjectWithImg || vesselProjects[0] || null;
+  const projectTitle = project ? pick(project, ['title', 'name'], null) : pick(job, ['projectTitle'], null);
+  const projectImageUrl =
+    (project && pick(project, ['imageUrl', 'attachmentImageUrl'], null)) ||
+    (vesselProjectWithImg && vesselProjectWithImg.imageUrl) ||
+    pick(job, ['projectImageUrl'], null) ||
+    pick(raw, ['projectImageUrl'], null) ||
+    null;
+
+  const attachmentImageUrl =
+    pick(job, ['attachmentImageUrl', 'imageUrl'], null) ||
+    pick(raw, ['attachmentImageUrl', 'imageUrl'], null) ||
+    projectImageUrl ||
+    (vessel && pick(vessel, ['imageUrl', 'attachmentImageUrl'], null)) ||
+    (assignment && pick(assignment, ['attachmentImageUrl', 'imageUrl'], null)) ||
+    (activeAssignmentWithImg && activeAssignmentWithImg.attachmentImageUrl) ||
+    null;
+
+  const assignmentReason =
+    pick(job, ['assignmentReason', 'reason'], null) ||
+    pick(raw, ['assignmentReason', 'reason'], null) ||
+    (assignment && pick(assignment, ['reason', 'assignmentReason'], null)) ||
+    (activeAssignmentWithReason && activeAssignmentWithReason.reason) ||
+    null;
+
+  const rawChecklists = Array.isArray(job.assignedChecklists)
+    ? job.assignedChecklists
+    : Array.isArray(raw.assignedChecklists)
+    ? raw.assignedChecklists
+    : Array.isArray(job.checklistAssignments)
+    ? job.checklistAssignments
+    : Array.isArray(raw.checklistAssignments)
+    ? raw.checklistAssignments
+    : [];
+
+  const assignedChecklists = [...rawChecklists]
+    .filter(isObject)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || Number(a.id || 0) - Number(b.id || 0))
+    .map((ca, idx) => {
+      const tmpl = isObject(ca.template) ? ca.template : {};
+      const partLabel =
+        pick(ca, ['partLabel'], null) ||
+        (tmpl.partType === 'PART_A' ? 'Part A' : `Part ${String.fromCharCode(65 + idx)}`);
+      return {
+        id: ca.id != null ? String(ca.id) : null,
+        templateId: ca.templateId != null ? String(ca.templateId) : tmpl.id != null ? String(tmpl.id) : null,
+        partLabel,
+        partCode: partCodeOf(partLabel) || String.fromCharCode(65 + idx),
+        sortOrder: ca.sortOrder ?? idx,
+        code: pick(ca, ['code'], tmpl.code || null),
+        title: pick(ca, ['title', 'templateTitle', 'templateName'], tmpl.title || tmpl.name || partLabel),
+        status: pick(ca, ['status'], 'pending'),
+      };
+    });
+
   return {
     id: id == null ? null : String(id),
     jobCode: pick(job, JOB_CODE_KEYS, pick(raw, JOB_CODE_KEYS, null)),
@@ -1136,6 +1319,11 @@ export function normalizeJob(raw) {
     canInspect: pickRaw(job, ['canInspect'], pickRaw(raw, ['canInspect'], null)),
     lockReason: pick(job, ['lockReason'], pick(raw, ['lockReason'], null)),
     verificationComplete: pickRaw(job, ['verificationComplete'], pickRaw(raw, ['verificationComplete'], null)),
+    attachmentImageUrl,
+    projectTitle,
+    projectImageUrl,
+    assignmentReason,
+    assignedChecklists,
     reviewHistory,
     reviewActions: reviewHistory.filter((r) => r.kind === 'review'),
     approvals: reviewHistory.filter((r) => r.kind === 'approval'),

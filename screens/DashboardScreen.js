@@ -100,7 +100,7 @@ export default function DashboardScreen({ navigation }) {
   // ---- Responsive measurements -------------------------------------------------
   const contentW = width - H_PAD * 2;
   // Official SHIP logo in Dashboard header: 1:1 square aspect ratio, never cropped or stretched.
-  const logoSize = Math.min(60, Math.round(width * 0.15));
+  const logoSize = Math.min(48, Math.max(40, Math.round(width * 0.12)));
 
   // 4 stats in a row on normal phones, 2x2 on very narrow screens (e.g. 320dp
   // Android) so labels never clip or overflow horizontally.
@@ -293,12 +293,14 @@ export default function DashboardScreen({ navigation }) {
         {/* Official SHIP Dashboard Brand Header */}
         <View style={styles.brandHeader}>
           <View style={styles.brandLeft}>
-            <Image
-              source={Images.shipLogo}
-              style={[styles.brandLogo, { width: logoSize, height: logoSize }]}
-              resizeMode="contain"
-              accessibilityLabel="SHIP official logo"
-            />
+            <View style={styles.brandLogoFrame}>
+              <Image
+                source={Images.shipLogo}
+                style={[styles.brandLogo, { width: logoSize, height: logoSize }]}
+                resizeMode="contain"
+                accessibilityLabel="SHIP official logo"
+              />
+            </View>
             <View style={styles.brandTextWrap}>
               <Text style={styles.brandName} numberOfLines={1}>SHIP</Text>
               <Text style={styles.brandTag} numberOfLines={1}>Ship Inspection Platform</Text>
@@ -469,6 +471,9 @@ export default function DashboardScreen({ navigation }) {
 
         {recent.map((ship) => {
           const pill = pillStyle(ship.status);
+          const partBadges = Array.isArray(ship.assignedChecklists)
+            ? ship.assignedChecklists
+            : [];
           return (
             <TouchableOpacity
               key={ship.jobId || ship.id}
@@ -488,12 +493,23 @@ export default function DashboardScreen({ navigation }) {
                 </View>
                 <View style={styles.metaRow}>
                   <Feather name="calendar" size={11} color={GRAY} />
-                  <Text style={styles.recentMeta} numberOfLines={1}>{ship.date}</Text>
+                  <Text style={styles.recentMeta} numberOfLines={1}>{ship.date || 'Assigned'}</Text>
                 </View>
                 <View style={styles.metaRow}>
                   <Feather name="map-pin" size={11} color={GRAY} />
                   <Text style={styles.recentMeta} numberOfLines={1}>{ship.location || ship.port}</Text>
                 </View>
+                {partBadges.length > 0 ? (
+                  <View style={styles.partBadgeRow}>
+                    {partBadges.map((pt) => (
+                      <View key={pt.id || pt.partLabel} style={styles.partBadge}>
+                        <Text style={styles.partBadgeText} numberOfLines={1}>
+                          {pt.partLabel}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
               </View>
               <Feather name="chevron-right" size={18} color={GRAY} />
             </TouchableOpacity>
@@ -522,8 +538,23 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 10,
   },
-  brandLogo: {
+  brandLogoFrame: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#DCE8FA',
+    padding: 3,
     marginRight: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 1,
+    shadowColor: '#12233F',
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  brandLogo: {
+    borderRadius: 8,
   },
   brandTextWrap: {
     flex: 1,
@@ -633,6 +664,16 @@ const styles = StyleSheet.create({
   pillText: { fontFamily: FONT_FAMILY.bold, fontSize: 11 },
   metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   recentMeta: { fontFamily: FONT_FAMILY.regular, fontSize: 12, color: GRAY, marginLeft: 5, flexShrink: 1 },
+  partBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 6 },
+  partBadge: {
+    backgroundColor: '#EAF2FF',
+    borderWidth: 1,
+    borderColor: '#CFE0FF',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  partBadgeText: { fontFamily: FONT_FAMILY.bold, fontSize: 10, color: BLUE },
 
   // Loading / error / empty states
   initialLoadingWrap: {

@@ -12,7 +12,7 @@ export default function SplashScreen({ navigation }) {
   // a signed-in cold start lands on the dashboard and a signed-out one on login.
   const { token, authReady } = useInspection();
   const { width } = useWindowDimensions();
-  const logoSize = Math.min(220, Math.max(0, width - 48));
+  const logoSize = Math.min(176, Math.max(130, Math.round(width * 0.45)));
   const [imageReady, setImageReady] = useState(false);
 
   useEffect(() => {

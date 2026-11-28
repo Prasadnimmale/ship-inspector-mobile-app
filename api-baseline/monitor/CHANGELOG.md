@@ -84,3 +84,54 @@ Append-only history of backend OpenAPI changes detected by `scripts/api-monitor.
 - `BREAKING` **requestBody.changed** `POST /api/v1/findings/verifyFindingClosure/{id}` - request body schema changed
 - `BREAKING` **schema.property.changed** `SaveInspectionResponseDto.evidencePhotosJson` - definition changed
 
+## 2026-11-26T06:26:26.576Z  (`ebed7feb48299eba`)
+
+- Paths: 175 -> 178 | Operations: 191 -> 195
+- SHA-256: e035bc661188583d0ec6aa47ef78135c5a69c1013d5ffbab53e057607fe00aec
+- `ADDITIVE` **endpoint.added** `PUT /api/v1/projects/{id}` - new endpoint
+- `ADDITIVE` **endpoint.added** `PUT /api/v1/projects/{id}/vessels` - new endpoint
+- `ADDITIVE` **endpoint.added** `PUT /api/v1/projects/updateProject/{id}` - new endpoint
+- `ADDITIVE` **endpoint.added** `PUT /api/v1/projects/updateProjectVessels/{id}` - new endpoint
+- `ADDITIVE` **schema.added** `UpdateProjectDto` - new schema
+- `ADDITIVE` **schema.added** `UpdateProjectVesselsDto` - new schema
+- `ADDITIVE` **schema.property.added** `AssignVesselPersonnelDto.projectId` - new property
+- `ADDITIVE` **schema.property.added** `CreateProjectDto.status` - new property
+- `ADDITIVE` **schema.property.added** `CreateProjectDto.vesselIds` - new property
+- `ADDITIVE` **schema.property.added** `CreateVesselDto.projectId` - new property
+- `ADDITIVE` **schema.property.added** `CreateVesselDto.projectIds` - new property
+- `ADDITIVE` **schema.property.added** `CreateVesselDto.status` - new property
+- `ADDITIVE` **schema.property.added** `UpdateVesselDto.classificationSociety` - new property
+- `ADDITIVE` **schema.property.added** `UpdateVesselDto.classSociety` - new property
+- `ADDITIVE` **schema.property.added** `UpdateVesselDto.grossTonnage` - new property
+- `ADDITIVE` **schema.property.added** `UpdateVesselDto.projectIds` - new property
+- `ADDITIVE` **schema.property.added** `UpdateVesselDto.vesselType` - new property
+- `ADDITIVE` **schema.property.added** `UpdateVesselDto.yearBuilt` - new property
+- `BREAKING` **schema.property.changed** `CreateProjectDto.vesselId` - definition changed
+- `INFO` **schema.required.removed** `CreateProjectDto.vesselId` - no longer required
+
+## 2026-11-26T09:14:28.642Z  (`d0f29e03ba225e86`)
+
+- Paths: 178 -> 184 | Operations: 195 -> 201
+- SHA-256: 64833c5ce8554531870b522ba85f9c960bd76b24309be6494dd7e9722922bfc9
+- `ADDITIVE` **endpoint.added** `DELETE /api/v1/checklists/assignments/{assignmentId}` - new endpoint
+- `ADDITIVE` **endpoint.added** `DELETE /api/v1/checklists/unassignChecklistTemplate/{assignmentId}` - new endpoint
+- `ADDITIVE` **endpoint.added** `GET /api/v1/assignments/downloadImage/{filename}` - new endpoint
+- `ADDITIVE` **endpoint.added** `GET /api/v1/assignments/image/{filename}` - new endpoint
+- `ADDITIVE` **endpoint.added** `POST /api/v1/assignments/upload-image` - new endpoint
+- `ADDITIVE` **endpoint.added** `POST /api/v1/assignments/uploadAssignmentImage` - new endpoint
+- `ADDITIVE` **schema.property.added** `AssignVesselPersonnelDto.additionalChecklistTemplateIds` - new property
+- `ADDITIVE` **schema.property.added** `AssignVesselPersonnelDto.attachmentImageUrl` - new property
+- `BREAKING` **schema.property.changed** `AssignVesselPersonnelDto.partBTemplateId` - definition changed
+- `INFO` **schema.required.removed** `AssignVesselPersonnelDto.reason` - no longer required
+
+## 2026-11-27T06:08:56.218Z  (`0d8f3f1be07426b7`)
+
+- Paths: 184 -> 188 | Operations: 201 -> 205
+- SHA-256: 5792ced7cb8a4e6fb3ab14cb98c38cf53c26324533db773658060b9ff732e441
+- `ADDITIVE` **endpoint.added** `GET /api/v1/projects/downloadImage/{filename}` - new endpoint
+- `ADDITIVE` **endpoint.added** `GET /api/v1/projects/image/{filename}` - new endpoint
+- `ADDITIVE` **endpoint.added** `POST /api/v1/projects/upload-image` - new endpoint
+- `ADDITIVE` **endpoint.added** `POST /api/v1/projects/uploadProjectImage` - new endpoint
+- `ADDITIVE` **schema.property.added** `CreateProjectDto.imageUrl` - new property
+- `ADDITIVE` **schema.property.added** `UpdateProjectDto.imageUrl` - new property
+

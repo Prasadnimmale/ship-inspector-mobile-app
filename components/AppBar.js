@@ -180,11 +180,13 @@ const styles = StyleSheet.create({
   logoBadge: {
     width: 38,
     height: 38,
-    borderRadius: 10,
+    borderRadius: 11,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 2,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
   },
   logoImg: {
     width: 34,

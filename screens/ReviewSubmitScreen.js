@@ -199,29 +199,51 @@ export default function ReviewSubmitScreen({ navigation, route }) {
   // foreground, pauses in background/blur, and resumes on foreground.
   useAutoSync(loadPreview, { intervalMs: 3000, enabled: Boolean(token && jobId) });
 
-  const hasPartA = previewItems.some((item) => String(item.part || '').toUpperCase() === 'A');
-  const hasPartB = previewItems.some((item) => String(item.part || '').toUpperCase() === 'B');
+  // Group preview sections & items by assigned Part (Part A, Part B, Part C, Part D, ...)
+  const previewParts = useMemo(() => {
+    const map = new Map();
+    previewSections.forEach((sec, idx) => {
+      const code = sec.part ? String(sec.part).toUpperCase() : 'A';
+      const key = code || sec.assignmentId || sec.templateId || `part-${idx}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          id: key,
+          partCode: code,
+          partLabel: `Part ${code}`,
+          templateTitle: sec.templateTitle || sec.partTitle || `Part ${code} Checklist`,
+          templateCode: sec.templateCode || '',
+          sections: [],
+          items: [],
+        });
+      }
+      const p = map.get(key);
+      p.sections.push(sec);
+      p.items.push(...(sec.items || []));
+    });
+    return Array.from(map.values()).map((p) => {
+      const total = p.items.length;
+      const done = p.items.filter((i) => !!normalizeGrade(checklist[i.id] && checklist[i.id].status)).length;
+      const jobStatus = String((job && job.status) || (selectedShip && selectedShip.inspectionStatus) || '').toLowerCase();
+      const jobStage = String((job && (job.stage || job.workflowStage)) || (selectedShip && selectedShip.workflowStage) || '').toLowerCase();
+      let status = 'Not Started';
+      if (jobStatus === 'closed' || jobStatus === 'approved' || jobStage === 'completed' || jobStage === 'final_closure') {
+        status = 'Verified';
+      } else if (jobStatus === 'submitted' || jobStatus === 'under_review' || (total > 0 && done >= total)) {
+        status = 'Completed';
+      } else if (done > 0) {
+        status = 'In Progress';
+      }
+      return {
+        ...p,
+        total,
+        done,
+        status,
+      };
+    });
+  }, [previewSections, checklist, job, selectedShip]);
+
   const canEdit = !checklistIsReadOnly(job || selectedShip, checklistMeta);
   const canSubmitAsInspector = isInspectorAccount(inspector);
-  const partAItems = previewItems.filter((item) => String(item.part || '').toUpperCase() === 'A');
-  const partAConfirmed =
-    !hasPartA ||
-    (partAItems.length > 0 &&
-      partAItems.every((item) => {
-        const answer = checklist[item.id] || {};
-        const answered = !!normalizeGrade(answer.status);
-        const hasData = Boolean(
-          (answer.remark || '').trim() ||
-            (answer.measurementReading || '').trim() ||
-            answer.photo ||
-            (Array.isArray(answer.photoEvidence) && answer.photoEvidence.length)
-        );
-        return (
-          (answered || (item.mandatory === false && !hasData)) &&
-          (answer.synced === true && !answer.saving && !answer.error)
-        );
-      }) &&
-      partAItems.some((item) => !!normalizeGrade(checklist[item.id] && checklist[item.id].status)));
   const vesselName = (selectedShip && selectedShip.name) || (job && job.vesselName);
   const vesselImo = (selectedShip && selectedShip.imo) || (job && job.vesselImo);
   const vesselType = (selectedShip && selectedShip.type) || (job && job.vesselType);
@@ -494,13 +516,21 @@ export default function ReviewSubmitScreen({ navigation, route }) {
         </View>
       ) : null}
 
-      {/* Per-section summary */}
-      {previewSections.map((section) => (
-        <View key={section.id} style={styles.partBlock}>
-          <Text style={styles.partTitle}>
-            {section.part ? `Part ${section.part} — ` : ''}{section.partTitle || section.name}
-          </Text>
-          {section.items.map((i) => {
+      {/* Per-Part summary (Part A, Part B, Part C, Part D, ...) */}
+      {previewParts.map((part) => (
+        <View key={part.id} style={styles.partBlock}>
+          <View style={styles.partHeaderRow}>
+            <View style={{ flex: 1, marginRight: 8 }}>
+              <Text style={styles.partTitle}>
+                {part.partLabel} – {part.templateTitle}
+              </Text>
+              <Text style={styles.partSubTitle}>
+                {part.templateCode ? `${part.templateCode} • ` : ''}
+                {part.done} of {part.total} Completed • Status: {part.status}
+              </Text>
+            </View>
+          </View>
+          {part.items.map((i) => {
             const v = checklist[i.id] || {};
             const g = normalizeGrade(v.status);
             const meta = g ? GRADE_META[g] : null;
@@ -583,20 +613,15 @@ export default function ReviewSubmitScreen({ navigation, route }) {
         </View>
       ) : null}
 
-      {hasPartA ? (
-        <Button title="Edit Part-A Checklist" variant="secondary" onPress={() => editPart('A')} disabled={!canEdit} />
-      ) : null}
-      {hasPartB && !partAConfirmed ? (
-        <Text style={styles.editHint}>Save Part-A answers before editing Part-B.</Text>
-      ) : null}
-      {hasPartB ? (
+      {previewParts.map((part) => (
         <Button
-          title="Edit Part-B Checklist"
+          key={`edit-btn-${part.id}`}
+          title={`Edit ${part.partLabel} Checklist (${part.done}/${part.total})`}
           variant="secondary"
-          onPress={() => editPart('B')}
-          disabled={!canEdit || !partAConfirmed}
+          onPress={() => editPart(part.partCode)}
+          disabled={!canEdit}
         />
-      ) : null}
+      ))}
       {canSubmitAsInspector ? (
         <>
           <Button title="Submit Inspection" onPress={submit} loading={loading} disabled={!canSubmit} />
@@ -656,8 +681,10 @@ const styles = StyleSheet.create({
   },
   pendingText: { flex: 1, fontFamily: FONT_FAMILY.regular, fontSize: 12, color: '#8A5A00', lineHeight: 17 },
 
-  partBlock: { marginTop: 12 },
-  partTitle: { fontFamily: FONT_FAMILY.extraBold, fontSize: 14, color: NAVY, marginBottom: 6 },
+  partBlock: { marginTop: 14 },
+  partHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  partTitle: { fontFamily: FONT_FAMILY.extraBold, fontSize: 15, color: NAVY },
+  partSubTitle: { fontFamily: FONT_FAMILY.semiBold, fontSize: 12, color: BLUE, marginTop: 2 },
 
   row: {
     flexDirection: 'row', alignItems: 'flex-start',

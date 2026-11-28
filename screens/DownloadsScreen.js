@@ -154,17 +154,21 @@ export default function DownloadsScreen() {
       }
 
       if (!hasLocalFile) {
-        const downloaded = await downloadDocumentFileApi(token, {
-          id: item.documentId,
-          versionNumber: item.versionNumber,
-          title: item.title,
-          fileName: item.fileName,
-          mimeType: item.mimeType,
-          vesselName: item.vesselName,
-          jobCode: item.jobCode,
-          jobId: item.jobId,
-          vesselId: item.vesselId,
-        });
+        const downloaded = await downloadDocumentFileApi(
+          token,
+          {
+            id: item.documentId,
+            versionNumber: item.versionNumber,
+            title: item.title,
+            fileName: item.fileName,
+            mimeType: item.mimeType,
+            vesselName: item.vesselName,
+            jobCode: item.jobCode,
+            jobId: item.jobId,
+            vesselId: item.vesselId,
+          },
+          { recordDownload: true, inspector }
+        );
         uri = normalizeLocalUri(downloaded.uri);
         mimeType = downloaded.detectedMimeType || mimeType || guessMimeType({ fileName: downloaded.name });
         fileName = item.fileName || downloaded.name || fileName;
@@ -258,7 +262,7 @@ export default function DownloadsScreen() {
             </View>
             <Text style={styles.emptyTitle}>No downloaded files yet</Text>
             <Text style={styles.emptyText}>
-              PDFs and images opened in Document Preview or via Secure Download Check will appear here.
+              Only PDFs and images you download using the Secure Download Check button will appear here.
             </Text>
           </View>
         }

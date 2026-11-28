@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -7,7 +7,7 @@ import AppBar from '../components/AppBar';
 import ConnectionBanner from '../components/ConnectionBanner';
 import { useInspection } from '../services/InspectionContext';
 import { fetchAssignedInspectionsApi } from '../services/inspectionAccess';
-import { mapJobToShip } from '../services/api';
+import { mapJobToShip, assignmentImageUrl } from '../services/api';
 import { FONT_FAMILY } from '../theme/typography';
 
 const NAVY = '#12233F';
@@ -132,6 +132,8 @@ export default function CategoriesScreen({ navigation }) {
           const status = job.status ? job.status.replace(/_/g, ' ') : null;
           const pill = pillStyle(job.status || job.stage);
           const name = job.vesselName || 'Unnamed vessel';
+          const thumbUri = assignmentImageUrl(job.attachmentImageUrl);
+          const partBadges = Array.isArray(job.assignedChecklists) ? job.assignedChecklists : [];
           return (
             <TouchableOpacity
               key={job.id}
@@ -141,14 +143,29 @@ export default function CategoriesScreen({ navigation }) {
               accessibilityRole="button"
               accessibilityLabel={`Open inspection for ${name}`}
             >
-              <View style={styles.iconCircle}>
-                <Feather name="anchor" size={19} color={BLUE} />
-              </View>
+              {thumbUri ? (
+                <Image source={{ uri: thumbUri }} style={styles.thumbImage} resizeMode="cover" />
+              ) : (
+                <View style={styles.iconCircle}>
+                  <Feather name="anchor" size={19} color={BLUE} />
+                </View>
+              )}
               <View style={styles.cardBody}>
                 <Text style={styles.cardName} numberOfLines={1}>{name}</Text>
                 <Text style={styles.cardMeta} numberOfLines={1}>
                   {job.jobCode ? `Job ${job.jobCode}` : ''}{job.vesselImo ? ` • IMO ${job.vesselImo}` : ''}
                 </Text>
+                {partBadges.length > 0 ? (
+                  <View style={styles.partRow}>
+                    {partBadges.map((pt) => (
+                      <View key={pt.id || pt.partLabel} style={styles.partTag}>
+                        <Text style={styles.partTagText} numberOfLines={1}>
+                          {pt.partLabel}{pt.title && pt.title !== pt.partLabel ? ` · ${pt.title}` : ''}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
                 <View style={styles.cardFoot}>
                   <Text style={styles.cardCount} numberOfLines={1}>{stage}</Text>
                   <View style={[styles.chip, { backgroundColor: pill.bg }]}>
@@ -170,7 +187,7 @@ export default function CategoriesScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#fff' },
   container: { flex: 1, backgroundColor: '#fff' },
-  content: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 28 },
+  content: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 110 },
   subtitle: { fontFamily: FONT_FAMILY.medium, fontSize: 13.5, color: GRAY, marginBottom: 12 },
   errorBox: {
     flexDirection: 'row', alignItems: 'center',
@@ -200,9 +217,21 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   iconCircle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E8F1FF' },
+  thumbImage: { width: 48, height: 48, borderRadius: 12, backgroundColor: '#E8F1FF' },
   cardBody: { flex: 1, marginLeft: 12 },
   cardName: { fontFamily: FONT_FAMILY.bold, fontSize: 15, color: NAVY },
   cardMeta: { fontFamily: FONT_FAMILY.regular, fontSize: 12, color: GRAY, marginTop: 2 },
+  partRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 6 },
+  partTag: {
+    backgroundColor: '#EAF2FF',
+    borderWidth: 1,
+    borderColor: '#CFE0FF',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    maxWidth: '100%',
+  },
+  partTagText: { fontFamily: FONT_FAMILY.bold, fontSize: 10.5, color: BLUE },
   cardFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
   cardCount: { fontFamily: FONT_FAMILY.medium, fontSize: 11.5, color: GRAY, flexShrink: 1, marginRight: 8 },
   chip: { borderRadius: 20, paddingHorizontal: 9, paddingVertical: 3 },

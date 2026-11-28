@@ -6,17 +6,17 @@
 
 | | |
 |---|---|
-| **Last checked** | 2026-10-30T07:22:02.695Z (auto monitor) |
+| **Last checked** | 2026-11-27T10:05:09.646Z (auto monitor) |
 | **Backend base URL** | `http://192.168.1.44:4000` |
 | **API prefix** | `/api/v1` |
 | **Swagger UI** | `http://192.168.1.44:4000/api/docs` |
 | **OpenAPI JSON** | `http://192.168.1.44:4000/api/docs-json` |
 | **Spec snapshot (working)** | `api-baseline/openapi.json` — spec-valid normalized copy |
 | **Spec snapshot (raw)** | `api-baseline/openapi.raw-from-server.json` — verbatim server bytes |
-| **Raw SHA-256** | `08668ca0570284cadf61ec2ca0076555e320cdde6e94e73c86388567833d9806` |
-| **Working SHA-256** | `77ae230f1d3662a7b75900be90b911028dc3bb1fce9bf39dbec625107725f22a` |
+| **Raw SHA-256** | `5792ced7cb8a4e6fb3ab14cb98c38cf53c26324533db773658060b9ff732e441` |
+| **Working SHA-256** | `f9c35438024f2684dfaa3c31407bc95fe8c86f75cec8ab953399b82b2d9e7ef8` |
 | **Spec title / version** | *NavisAssure - Vessel Assurance Platform API* · `1.0.0` · OpenAPI `3.0.0` |
-| **Scale** | **175 paths · 191 operations · 96 unique operations** |
+| **Scale** | **188 paths · 205 operations · 103 unique operations** |
 | **Auth scheme** | `bearer` — HTTP Bearer JWT (`Authorization: Bearer <token>`) |
 | **Response envelope** | `{ success, data, timestamp }` (login returns `201`, POSTs `201`) |
 | **Mobile app checked** | `services/api.js` (35 KB) + 19 screens + navigation |
@@ -33,30 +33,14 @@ below were written during the last manual review and may lag the live spec._
 
 | | |
 |---|---|
-| Last successful check | 2026-10-30T07:22:02.695Z |
-| Spec URL | `http://192.168.1.44:4000/api/docs-json` |
-| Raw baseline SHA-256 | `08668ca0570284cadf61ec2ca0076555e320cdde6e94e73c86388567833d9806` |
-| Working SHA-256 | `77ae230f1d3662a7b75900be90b911028dc3bb1fce9bf39dbec625107725f22a` |
-| Paths / operations | 175 / 191 |
-| Unique operations | 96 |
-| Last change id | `869141239609d8f4` |
-| Changes in last check | 13 |
-
-### Latest detected changes
-
-- `ADDITIVE` **endpoint.added** `POST /api/v1/checklists/response` - new endpoint
-- `ADDITIVE` **endpoint.added** `POST /api/v1/checklists/upload` - new endpoint
-- `ADDITIVE` **endpoint.added** `POST /api/v1/mobile/inspector/photo` - new endpoint
-- `ADDITIVE` **endpoint.added** `POST /api/v1/mobile/inspector/upload` - new endpoint
-- `ADDITIVE` **endpoint.added** `POST /api/v1/mobile/inspector/uploadInspectionPhoto` - new endpoint
-- `ADDITIVE` **schema.property.added** `SaveInspectionResponseDto.evidencePhotos` - new property
-- `ADDITIVE` **schema.property.added** `SaveInspectionResponseDto.photos` - new property
-- `ADDITIVE` **schema.property.added** `SaveInspectionResponseDto.reviewerNotes` - new property
-- `ADDITIVE` **schema.property.added** `SaveInspectionResponseDto.reviewerPhotos` - new property
-- `ADDITIVE` **schema.property.added** `SaveInspectionResponseDto.reviewerPhotosJson` - new property
-- `BREAKING` **requestBody.changed** `POST /api/v1/findings/{id}/verify` - request body schema changed
-- `BREAKING` **requestBody.changed** `POST /api/v1/findings/verifyFindingClosure/{id}` - request body schema changed
-- `BREAKING` **schema.property.changed** `SaveInspectionResponseDto.evidencePhotosJson` - definition changed
+| Last successful check | 2026-11-27T10:05:09.646Z |
+| Spec URL | `http://localhost:4000/api/docs-json` |
+| Raw baseline SHA-256 | `5792ced7cb8a4e6fb3ab14cb98c38cf53c26324533db773658060b9ff732e441` |
+| Working SHA-256 | `f9c35438024f2684dfaa3c31407bc95fe8c86f75cec8ab953399b82b2d9e7ef8` |
+| Paths / operations | 188 / 205 |
+| Unique operations | 103 |
+| Last change id | `4f53cda18c2baa0c` |
+| Changes in last check | 0 |
 
 > Normalisation applied to the working copy: removed bearer.name, bearer.in (apiKey-only keys on an http security scheme). The raw capture is unchanged.
 

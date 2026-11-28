@@ -112,7 +112,7 @@ export default function StatusScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#fff' },
   container: { flex: 1, backgroundColor: '#fff' },
-  content: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 30 },
+  content: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 110 },
   subtitle: { fontFamily: FONT_FAMILY.medium, fontSize: 13.5, color: '#8A94A8', marginBottom: 12 },
   sub: { fontFamily: FONT_FAMILY.regular, fontSize: 13, color: '#5B6B85', marginTop: 2, lineHeight: 18 },
   errorBox: {

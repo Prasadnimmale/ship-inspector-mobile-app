@@ -40,6 +40,23 @@ export function resolveApiBaseUrl() {
 
 export const API_BASE_URL = resolveApiBaseUrl();
 
+// Fallback base URLs for localhost:4000 across physical Wi-Fi device (192.168.1.34),
+// USB adb-reverse / iOS Simulator / Web (localhost / 127.0.0.1), and Android Emulator (10.0.2.2).
+const FALLBACK_BASE_URLS = Array.from(
+  new Set([
+    API_BASE_URL,
+    'http://192.168.1.34:4000/api/v1',
+    'http://localhost:4000/api/v1',
+    'http://127.0.0.1:4000/api/v1',
+    'http://10.0.2.2:4000/api/v1',
+  ].filter(Boolean))
+);
+let activeBaseUrl = API_BASE_URL;
+
+export function getActiveApiBaseUrl() {
+  return activeBaseUrl || API_BASE_URL;
+}
+
 export class ApiError extends Error {
   constructor(message, status = 0, code = null) {
     super(message);
@@ -70,46 +87,60 @@ const inFlightGetRequests = new Map();
 async function executeRequest(path, { method = 'GET', token, body, timeout = REQUEST_TIMEOUT_MS } = {}) {
   const upperMethod = String(method || 'GET').toUpperCase();
   const isGet = upperMethod === 'GET';
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeout) : null;
+  const candidates = [
+    activeBaseUrl,
+    ...FALLBACK_BASE_URLS.filter((u) => u !== activeBaseUrl),
+  ];
 
-  let res;
-  try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
-      method: upperMethod,
-      headers: {
-        Accept: 'application/json',
-        ...(isGet
-          ? {
-              'Cache-Control': 'no-cache, no-store, must-revalidate',
-              Pragma: 'no-cache',
-            }
-          : null),
-        ...(body ? { 'Content-Type': 'application/json' } : null),
-        ...(token ? { Authorization: `Bearer ${token}` } : null),
-      },
-      ...(body ? { body: JSON.stringify(body) } : null),
-      ...(controller ? { signal: controller.signal } : null),
-    });
-  } catch (e) {
-    if (e && e.name === 'AbortError') {
+  let res = null;
+  let lastError = null;
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const baseUrl = candidates[i];
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const perAttemptTimeout = i === 0 ? timeout : Math.min(timeout, 5000);
+    const timer = controller ? setTimeout(() => controller.abort(), perAttemptTimeout) : null;
+    try {
+      res = await fetch(`${baseUrl}${path}`, {
+        method: upperMethod,
+        headers: {
+          Accept: 'application/json',
+          ...(isGet
+            ? {
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+                Pragma: 'no-cache',
+              }
+            : null),
+          ...(body ? { 'Content-Type': 'application/json' } : null),
+          ...(token ? { Authorization: `Bearer ${token}` } : null),
+        },
+        ...(body ? { body: JSON.stringify(body) } : null),
+        ...(controller ? { signal: controller.signal } : null),
+      });
+      activeBaseUrl = baseUrl;
+      lastError = null;
+      break;
+    } catch (e) {
+      lastError = e;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  if (!res) {
+    if (lastError && lastError.name === 'AbortError') {
       throw new ApiError(
-        `The SHIP server at ${API_BASE_URL} did not respond in time. It may be starting up or busy — please try again.`,
+        `The SHIP server at ${activeBaseUrl} did not respond in time. It may be starting up or busy — please try again.`,
         0,
         'TIMEOUT'
       );
     }
-    // fetch() rejects only for transport-level failures (DNS, connection refused,
-    // no route, TLS) — never for an HTTP error status. So this really is "the
-    // server could not be reached", not "the server answered with an error".
     throw new ApiError(
-      `Cannot reach the SHIP server at ${API_BASE_URL}. ` +
-        'Please make sure the backend is running, that this device is on the same Wi-Fi, and that the backend address is correct.',
+      `Cannot reach the SHIP server at ${activeBaseUrl}. ` +
+        'Please make sure the backend is running on port 4000, that this device is on the same Wi-Fi, and that the backend address is correct.',
       0,
       'NETWORK'
     );
-  } finally {
-    if (timer) clearTimeout(timer);
   }
 
   const text = await res.text().catch(() => '');
@@ -169,25 +200,43 @@ export async function request(path, options = {}) {
  * Returns { reachable, status, url, timedOut }.
  */
 export async function probeServerApi(timeout = 6000) {
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeout) : null;
-  try {
-    const res = await fetch(API_BASE_URL, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      ...(controller ? { signal: controller.signal } : null),
-    });
-    return { reachable: true, status: res.status, url: API_BASE_URL, timedOut: false };
-  } catch (e) {
-    return {
-      reachable: false,
-      status: 0,
-      url: API_BASE_URL,
-      timedOut: !!(e && e.name === 'AbortError'),
-    };
-  } finally {
-    if (timer) clearTimeout(timer);
+  const candidates = [
+    activeBaseUrl,
+    ...FALLBACK_BASE_URLS.filter((u) => u !== activeBaseUrl),
+  ];
+  let timedOut = false;
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const baseUrl = candidates[i];
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const perTimeout = i === 0 ? timeout : Math.min(timeout, 3500);
+    const timer = controller ? setTimeout(() => controller.abort(), perTimeout) : null;
+    try {
+      const res = await fetch(`${baseUrl}/health`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        ...(controller ? { signal: controller.signal } : null),
+      });
+      activeBaseUrl = baseUrl;
+      return { reachable: true, status: res.status, url: baseUrl, timedOut: false };
+    } catch (e) {
+      if (e && e.name === 'AbortError') timedOut = true;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
+
+  return {
+    reachable: false,
+    status: 0,
+    url: activeBaseUrl,
+    timedOut,
+  };
+}
+
+/** GET /api/v1/health — System Health endpoint from Swagger. */
+export async function fetchHealthStatusApi() {
+  return request('/health');
 }
 
 // ---------------------------------------------------------------------------
@@ -415,7 +464,7 @@ const READ_DOC_NOTIFICATIONS_KEY = 'ship.readDocNotifications.v2';
 const readDocNotificationsCacheByOwner = new Map();
 let latestDocNotificationIdsCache = [];
 
-const DOWNLOADED_DOCS_KEY_PREFIX = 'ship.downloadedDocuments.v2';
+const DOWNLOADED_DOCS_KEY_PREFIX = 'ship.downloadedDocuments.v3';
 const downloadedDocsCacheByOwner = new Map();
 
 function storageKeyForOwner(prefix, token, inspector) {
@@ -824,6 +873,45 @@ export async function fetchJobsApi(token) {
 const VESSEL_THUMBS = [Images.ship1, Images.ship2, Images.ship3, Images.port];
 
 /**
+ * Resolve a server-returned assignment image path or filename
+ * (`GET /api/v1/assignments/image/{filename}` or `/uploads/...`) into an
+ * absolute URL that React Native `<Image source={{ uri }} />` can load.
+ */
+export function assignmentImageUrl(filenameOrUrl) {
+  if (!filenameOrUrl) return null;
+  const raw = String(filenameOrUrl).trim();
+  if (!raw) return null;
+  if (/^(https?:|file:|content:|data:)/i.test(raw)) return raw;
+  const base = getActiveApiBaseUrl();
+  const origin = base.replace(/\/api\/v\d+\/?$/i, '');
+  if (raw.startsWith('/api/')) return `${origin}${raw}`;
+  if (raw.startsWith('/uploads/')) return `${origin}${raw}`;
+  if (raw.startsWith('/')) return `${base}${raw}`;
+  if (/^project-/i.test(raw)) {
+    return `${base}/projects/image/${encodeURIComponent(raw)}`;
+  }
+  return `${base}/assignments/image/${encodeURIComponent(raw)}`;
+}
+
+/**
+ * Resolve a server-returned project image path or filename
+ * (`GET /api/v1/projects/image/{filename}` or `/api/v1/projects/downloadImage/{filename}`)
+ * into an absolute URL that React Native `<Image source={{ uri }} />` can load.
+ */
+export function projectImageUrl(filenameOrUrl) {
+  if (!filenameOrUrl) return null;
+  const raw = String(filenameOrUrl).trim();
+  if (!raw) return null;
+  if (/^(https?:|file:|content:|data:)/i.test(raw)) return raw;
+  const base = getActiveApiBaseUrl();
+  const origin = base.replace(/\/api\/v\d+\/?$/i, '');
+  if (raw.startsWith('/api/')) return `${origin}${raw}`;
+  if (raw.startsWith('/uploads/')) return `${origin}${raw}`;
+  if (raw.startsWith('/')) return `${base}${raw}`;
+  return `${base}/projects/image/${encodeURIComponent(raw)}`;
+}
+
+/**
  * Map a backend vessel (+ its most recent inspection job) onto the ship shape
  * the existing screens render. Fields the backend does not provide stay blank
  * rather than being invented.
@@ -833,6 +921,17 @@ export function mapVesselToShip(vessel, index = 0) {
   const job = Array.isArray(vessel.inspectionJobs) && vessel.inspectionJobs.length ? vessel.inspectionJobs[0] : null;
   const closed = !!job && (!!job.closedAt || job.status === 'closed' || job.status === 'completed');
   const status = !job ? 'No Job' : closed ? 'Completed' : STAGE_LABEL[job.workflowStage] || 'In Progress';
+  const vesselProjects = [
+    ...(Array.isArray(vessel.associatedProjects) ? vessel.associatedProjects : []),
+    ...(Array.isArray(vessel.projects) ? vessel.projects : []),
+  ];
+  const projWithImg = vesselProjects.find((p) => p && p.imageUrl);
+  const resolvedImg = assignmentImageUrl(
+    vessel.attachmentImageUrl ||
+      vessel.imageUrl ||
+      (job && (job.attachmentImageUrl || job.imageUrl)) ||
+      (projWithImg && projWithImg.imageUrl)
+  );
 
   return {
     id: vessel.id,
@@ -851,7 +950,8 @@ export function mapVesselToShip(vessel, index = 0) {
     jobId: job ? job.id : null,
     jobCode: job ? job.jobCode : null,
     workflowStage: job ? job.workflowStage : null,
-    image: VESSEL_THUMBS[index % VESSEL_THUMBS.length],
+    attachmentImageUrl: resolvedImg,
+    image: resolvedImg ? { uri: resolvedImg } : VESSEL_THUMBS[index % VESSEL_THUMBS.length],
     raw: vessel,
   };
 }
@@ -871,6 +971,29 @@ export function mapJobToShip(job, index = 0) {
   if (!job) return null;
   const stage = job.stage || job.status || '';
   const status = STAGE_LABEL[stage] || (stage ? humanizeLabel(stage) : 'In Progress');
+  const rawImg =
+    job.attachmentImageUrl ||
+    job.projectImageUrl ||
+    (job.raw && (job.raw.attachmentImageUrl || (job.raw.project && job.raw.project.imageUrl))) ||
+    null;
+  const resolvedImg = assignmentImageUrl(rawImg);
+  const projectTitle =
+    job.projectTitle ||
+    (job.raw && job.raw.project && job.raw.project.title) ||
+    null;
+  const projectImage = projectImageUrl(
+    job.projectImageUrl || (job.raw && job.raw.project && job.raw.project.imageUrl) || null
+  );
+  const assignedChecklists = Array.isArray(job.assignedChecklists)
+    ? job.assignedChecklists
+    : job.raw && Array.isArray(job.raw.assignedChecklists)
+    ? job.raw.assignedChecklists
+    : [];
+  const assignmentReason =
+    job.assignmentReason ||
+    (job.raw && job.raw.assignmentReason) ||
+    null;
+
   return {
     id: job.vesselId != null ? job.vesselId : job.id,
     name: job.vesselName || 'Unnamed vessel',
@@ -894,7 +1017,12 @@ export function mapJobToShip(job, index = 0) {
     lockReason: job.lockReason || null,
     documentVerificationPassed:
       typeof job.documentVerificationPassed === 'boolean' ? job.documentVerificationPassed : null,
-    image: VESSEL_THUMBS[index % VESSEL_THUMBS.length],
+    attachmentImageUrl: resolvedImg,
+    projectTitle,
+    projectImageUrl: projectImage,
+    assignmentReason,
+    assignedChecklists,
+    image: resolvedImg ? { uri: resolvedImg } : VESSEL_THUMBS[index % VESSEL_THUMBS.length],
     raw: job.raw,
   };
 }
@@ -1252,7 +1380,13 @@ export async function reviewDocumentApi(token, id, { decision, comments } = {}) 
  * path of a confidential document.
  */
 export function documentDownloadUrl(id, version) {
-  const base = `${API_BASE_URL}/documents/${encodeURIComponent(id)}/download`;
+  const base = `${getActiveApiBaseUrl()}/documents/${encodeURIComponent(id)}/download`;
+  return version != null ? `${base}?version=${encodeURIComponent(version)}` : base;
+}
+
+/** GET /api/v1/documents/{id}/preview — authenticated document preview URL. */
+export function documentPreviewUrl(id, version) {
+  const base = `${getActiveApiBaseUrl()}/documents/${encodeURIComponent(id)}/preview`;
   return version != null ? `${base}?version=${encodeURIComponent(version)}` : base;
 }
 
@@ -1365,8 +1499,18 @@ export function guessMimeType(doc) {
  * Download one document version using the inspector's own token. Validate the
  * response metadata and bytes, then verify the local file before returning its
  * file:// URI to a preview component.
+ *
+ * @param {object} options
+ * @param {boolean} [options.recordDownload=false] Only record in the Downloads
+ *   tab when the user explicitly clicks "Secure download check" (never when a
+ *   preview component auto-fetches a document to display inline).
+ * @param {object} [options.inspector=null] Optional signed-in inspector object.
  */
-export async function downloadDocumentFileApi(token, doc) {
+export async function downloadDocumentFileApi(
+  token,
+  doc,
+  { recordDownload = false, inspector = null } = {}
+) {
   const id = doc && doc.id;
   if (id == null) throw new ApiError('This document has no id.', 0, 'NO_ID');
 
@@ -1490,9 +1634,9 @@ export async function downloadDocumentFileApi(token, doc) {
     }
 
     const detectedMimeType = savedFormat ? savedFormat.mimeType : null;
-    if (!validation.isServerPlaceholder) {
+    if (recordDownload === true && !validation.isServerPlaceholder) {
       const resolvedMime = detectedMimeType || doc.mimeType || guessMimeType(doc);
-      recordDownloadedDocument(
+      await recordDownloadedDocument(
         {
           documentId: id,
           versionNumber: version != null ? version : null,
@@ -1507,7 +1651,7 @@ export async function downloadDocumentFileApi(token, doc) {
           jobId: doc.jobId != null ? doc.jobId : null,
           vesselId: doc.vesselId != null ? doc.vesselId : null,
         },
-        { token }
+        { token, inspector }
       ).catch(() => {});
     }
 
@@ -1625,4 +1769,720 @@ export function countDocumentsByGroup(docs) {
     if (g) counts[g] += 1;
   });
   return counts;
+}
+
+// ---------------------------------------------------------------------------
+// Additional Swagger APIs from http://localhost:4000/api/docs#/
+// ---------------------------------------------------------------------------
+
+// ---- Vessels --------------------------------------------------------------
+
+/** GET /api/v1/vessels/{id} — single vessel details. */
+export async function fetchVesselByIdApi(token, id) {
+  return request(`/vessels/${encodeURIComponent(id)}`, { token });
+}
+
+/** POST /api/v1/vessels — CreateVesselDto. */
+export async function createVesselApi(token, body) {
+  return request('/vessels', { method: 'POST', token, body });
+}
+
+/** PUT /api/v1/vessels/{id} — UpdateVesselDto. */
+export async function updateVesselApi(token, id, body) {
+  return request(`/vessels/${encodeURIComponent(id)}`, { method: 'PUT', token, body });
+}
+
+/** GET /api/v1/vessels/{id}/workflow — vessel workflow timeline/state. */
+export async function fetchVesselWorkflowApi(token, id) {
+  return request(`/vessels/${encodeURIComponent(id)}/workflow`, { token });
+}
+
+// ---- Projects -------------------------------------------------------------
+
+/** GET /api/v1/projects — all projects (supports optional vesselId filter). */
+export async function fetchProjectsApi(token, { vesselId } = {}) {
+  const qs = vesselId != null && vesselId !== '' ? `?vesselId=${encodeURIComponent(vesselId)}` : '';
+  const data = await request(`/projects${qs}`, { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** GET /api/v1/projects/{id} — single project details. */
+export async function fetchProjectByIdApi(token, id) {
+  return request(`/projects/${encodeURIComponent(id)}`, { token });
+}
+
+/** POST /api/v1/projects — CreateProjectDto. */
+export async function createProjectApi(token, body) {
+  return request('/projects', { method: 'POST', token, body });
+}
+
+/** PUT /api/v1/projects/{id} — UpdateProjectDto. */
+export async function updateProjectApi(token, id, body) {
+  return request(`/projects/${encodeURIComponent(id)}`, { method: 'PUT', token, body });
+}
+
+/** PUT /api/v1/projects/{id}/vessels — UpdateProjectVesselsDto ({ vesselIds }). */
+export async function updateProjectVesselsApi(token, id, vesselIds) {
+  return request(`/projects/${encodeURIComponent(id)}/vessels`, {
+    method: 'PUT',
+    token,
+    body: { vesselIds: Array.isArray(vesselIds) ? vesselIds : [] },
+  });
+}
+
+/**
+ * POST /api/v1/projects/upload-image (also aliased at /projects/uploadProjectImage)
+ * Uploads an image for a project as multipart/form-data.
+ */
+export async function uploadProjectImageApi(token, asset = {}) {
+  if (!token) throw new ApiError('You are not signed in.', 0, 'NO_TOKEN');
+  const rawAsset = typeof asset === 'string' ? { uri: asset } : asset || {};
+  const uri = rawAsset.uri ? String(rawAsset.uri).trim() : '';
+  if (!uri) throw new ApiError('No image selected to upload.', 0, 'NO_IMAGE');
+
+  const name = rawAsset.fileName || rawAsset.name || 'project-image.jpg';
+  const type = rawAsset.mimeType || rawAsset.type || 'image/jpeg';
+  const formData = new FormData();
+  formData.append('file', { uri, name, type });
+
+  const url = `${getActiveApiBaseUrl()}/projects/upload-image`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+  const text = await res.text().catch(() => '');
+  let payload = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+  if (!res.ok) {
+    const msg = payload && (payload.message || payload.error);
+    throw new ApiError(
+      (typeof msg === 'string' ? msg : '') || messageForStatus(res.status),
+      res.status
+    );
+  }
+  if (payload && typeof payload === 'object' && 'success' in payload) return payload.data;
+  return payload;
+}
+
+// ---- Assignments ----------------------------------------------------------
+
+/** GET /api/v1/assignments — all personnel assignments. */
+export async function fetchAssignmentsApi(token, params = {}) {
+  const qs = Object.entries(params)
+    .filter(([, v]) => v != null && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+  const data = await request(`/assignments${qs ? `?${qs}` : ''}`, { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** GET /api/v1/assignments/job/{jobId} — assignments for one job. */
+export async function fetchAssignmentsByJobIdApi(token, jobId) {
+  const data = await request(`/assignments/job/${encodeURIComponent(jobId)}`, { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** POST /api/v1/assignments — CreateAssignmentDto. */
+export async function createAssignmentApi(token, body) {
+  return request('/assignments', { method: 'POST', token, body });
+}
+
+/** POST /api/v1/assignments/vessel-assign — AssignVesselPersonnelDto. */
+export async function assignVesselPersonnelApi(token, body) {
+  return request('/assignments/vessel-assign', { method: 'POST', token, body });
+}
+
+/** POST /api/v1/assignments/reassign — ReassignDto. */
+export async function reassignPersonnelApi(token, body) {
+  return request('/assignments/reassign', { method: 'POST', token, body });
+}
+
+/** GET /api/v1/assignments/requests — reassignment requests. */
+export async function fetchReassignmentRequestsApi(token) {
+  const data = await request('/assignments/requests', { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** POST /api/v1/assignments/requests — CreateReassignmentRequestDto. */
+export async function createReassignmentRequestApi(token, body) {
+  return request('/assignments/requests', { method: 'POST', token, body });
+}
+
+/** POST /api/v1/assignments/requests/{id}/resolve — ResolveReassignmentRequestDto. */
+export async function resolveReassignmentRequestApi(token, id, body) {
+  return request(`/assignments/requests/${encodeURIComponent(id)}/resolve`, {
+    method: 'POST',
+    token,
+    body,
+  });
+}
+
+/**
+ * POST /api/v1/assignments/upload-image (also aliased at /assignments/uploadAssignmentImage)
+ * Uploads an image attachment for a vessel assignment as multipart/form-data.
+ */
+export async function uploadAssignmentImageApi(token, asset = {}) {
+  if (!token) throw new ApiError('You are not signed in.', 0, 'NO_TOKEN');
+  const rawAsset = typeof asset === 'string' ? { uri: asset } : asset || {};
+  const uri = rawAsset.uri ? String(rawAsset.uri).trim() : '';
+  if (!uri) throw new ApiError('No image selected to upload.', 0, 'NO_IMAGE');
+
+  const name = rawAsset.fileName || rawAsset.name || 'assignment-image.jpg';
+  const type = rawAsset.mimeType || rawAsset.type || 'image/jpeg';
+  const formData = new FormData();
+  formData.append('file', { uri, name, type });
+
+  const url = `${getActiveApiBaseUrl()}/assignments/upload-image`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+  const text = await res.text().catch(() => '');
+  let payload = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+  if (!res.ok) {
+    const msg = payload && (payload.message || payload.error);
+    throw new ApiError(
+      (typeof msg === 'string' ? msg : '') || messageForStatus(res.status),
+      res.status
+    );
+  }
+  if (payload && typeof payload === 'object' && 'success' in payload) return payload.data;
+  return payload;
+}
+
+// ---- Checklists -----------------------------------------------------------
+
+/** GET /api/v1/checklists/templates — all checklist templates. */
+export async function fetchChecklistTemplatesApi(token) {
+  const data = await request('/checklists/templates', { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** GET /api/v1/checklists/templates/{id} — single checklist template. */
+export async function fetchChecklistTemplateByIdApi(token, id) {
+  return request(`/checklists/templates/${encodeURIComponent(id)}`, { token });
+}
+
+/** POST /api/v1/checklists/templates — create checklist template. */
+export async function createChecklistTemplateApi(token, body) {
+  return request('/checklists/templates', { method: 'POST', token, body });
+}
+
+/** POST /api/v1/checklists/assign — AssignChecklistDto ({ inspectionJobId, templateId }). */
+export async function assignChecklistTemplateApi(token, body) {
+  return request('/checklists/assign', { method: 'POST', token, body });
+}
+
+/**
+ * DELETE /api/v1/checklists/assignments/{assignmentId}
+ * (also aliased at /checklists/unassignChecklistTemplate/{assignmentId})
+ * Unassign an unstarted additional checklist part (Part B, Part C, Part D, ...).
+ */
+export async function unassignChecklistTemplateApi(token, assignmentId) {
+  if (assignmentId == null || assignmentId === '') {
+    throw new ApiError('Checklist assignment id is required.', 0, 'NO_ASSIGNMENT_ID');
+  }
+  return request(`/checklists/assignments/${encodeURIComponent(assignmentId)}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+/** GET /api/v1/checklists/job/{jobId} — checklist by job id. */
+export async function fetchChecklistByJobIdApi(token, jobId) {
+  return request(`/checklists/job/${encodeURIComponent(jobId)}`, { token });
+}
+
+/** POST /api/v1/checklists/responses — SaveInspectionResponseDto. */
+export async function saveChecklistResponseApi(token, body) {
+  return request('/checklists/responses', { method: 'POST', token, body });
+}
+
+/** POST /api/v1/checklists/responses/batch — BatchSaveInspectionResponseDto. */
+export async function batchSaveChecklistResponsesApi(token, responses) {
+  return request('/checklists/responses/batch', {
+    method: 'POST',
+    token,
+    body: { responses: Array.isArray(responses) ? responses : [] },
+  });
+}
+
+/** POST /api/v1/checklists/job/{jobId}/submit — submit checklist inspection. */
+export async function submitChecklistInspectionApi(token, jobId) {
+  return request(`/checklists/job/${encodeURIComponent(jobId)}/submit`, {
+    method: 'POST',
+    token,
+  });
+}
+
+// ---- Documents (extended Swagger operations) ------------------------------
+
+/** GET /api/v1/documents/job/{jobId} — documents for a specific job. */
+export async function fetchDocumentsByJobIdApi(token, jobId, fallback = {}) {
+  const data = await request(`/documents/job/${encodeURIComponent(jobId)}`, { token });
+  const list = Array.isArray(data) ? data : [];
+  return list.map((d) => mapDocument(d, fallback));
+}
+
+/** POST /api/v1/documents/requirements — CreateDocumentRequirementDto. */
+export async function createDocumentRequirementApi(token, body) {
+  return request('/documents/requirements', { method: 'POST', token, body });
+}
+
+/** POST /api/v1/documents/{id}/lock — lock document for review. */
+export async function lockDocumentForReviewApi(token, id) {
+  return request(`/documents/${encodeURIComponent(id)}/lock`, { method: 'POST', token });
+}
+
+/** POST /api/v1/documents/{id}/unlock — unlock document review. */
+export async function unlockDocumentReviewApi(token, id) {
+  return request(`/documents/${encodeURIComponent(id)}/unlock`, { method: 'POST', token });
+}
+
+/**
+ * POST /api/v1/documents (also aliased at /documents/uploadDocument)
+ * Upload a new vessel/job document as multipart/form-data (UploadDocumentDto).
+ */
+export async function uploadDocumentApi(token, asset = {}, fields = {}) {
+  if (!token) throw new ApiError('You are not signed in.', 0, 'NO_TOKEN');
+  const rawAsset = typeof asset === 'string' ? { uri: asset } : asset || {};
+  const uri = rawAsset.uri ? String(rawAsset.uri).trim() : '';
+  if (!uri) throw new ApiError('No file selected to upload.', 0, 'NO_FILE');
+
+  const name = rawAsset.fileName || rawAsset.name || 'document.pdf';
+  const type = rawAsset.mimeType || rawAsset.type || 'application/pdf';
+  const formData = new FormData();
+  formData.append('file', { uri, name, type });
+  Object.entries(fields || {}).forEach(([k, v]) => {
+    if (v != null && v !== '') formData.append(k, String(v));
+  });
+
+  const url = `${getActiveApiBaseUrl()}/documents`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+  const text = await res.text().catch(() => '');
+  let payload = null;
+  if (text) {
+    try { payload = JSON.parse(text); } catch { payload = null; }
+  }
+  if (!res.ok) {
+    const msg = payload && (payload.message || payload.error);
+    throw new ApiError((typeof msg === 'string' ? msg : '') || messageForStatus(res.status), res.status);
+  }
+  if (payload && typeof payload === 'object' && 'success' in payload) return payload.data;
+  return payload;
+}
+
+/**
+ * POST /api/v1/documents/{id}/reupload (also aliased at /documents/reuploadDocument/{id})
+ * Reupload a new version of an existing document as multipart/form-data (ReuploadDocumentDto).
+ */
+export async function reuploadDocumentApi(token, id, asset = {}, fields = {}) {
+  if (!token) throw new ApiError('You are not signed in.', 0, 'NO_TOKEN');
+  if (id == null) throw new ApiError('Document id is required.', 0, 'NO_ID');
+  const rawAsset = typeof asset === 'string' ? { uri: asset } : asset || {};
+  const uri = rawAsset.uri ? String(rawAsset.uri).trim() : '';
+  if (!uri) throw new ApiError('No file selected to upload.', 0, 'NO_FILE');
+
+  const name = rawAsset.fileName || rawAsset.name || 'document.pdf';
+  const type = rawAsset.mimeType || rawAsset.type || 'application/pdf';
+  const formData = new FormData();
+  formData.append('file', { uri, name, type });
+  Object.entries(fields || {}).forEach(([k, v]) => {
+    if (v != null && v !== '') formData.append(k, String(v));
+  });
+
+  const url = `${getActiveApiBaseUrl()}/documents/${encodeURIComponent(id)}/reupload`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+  const text = await res.text().catch(() => '');
+  let payload = null;
+  if (text) {
+    try { payload = JSON.parse(text); } catch { payload = null; }
+  }
+  if (!res.ok) {
+    const msg = payload && (payload.message || payload.error);
+    throw new ApiError((typeof msg === 'string' ? msg : '') || messageForStatus(res.status), res.status);
+  }
+  if (payload && typeof payload === 'object' && 'success' in payload) return payload.data;
+  return payload;
+}
+
+/**
+ * POST /api/v1/checklists/upload-photo (also aliased at /checklists/uploadInspectionPhoto, /checklists/upload)
+ * Upload checklist photo evidence via the checklists controller.
+ */
+export async function uploadChecklistPhotoApi(token, asset = {}) {
+  if (!token) throw new ApiError('You are not signed in.', 0, 'NO_TOKEN');
+  const rawAsset = typeof asset === 'string' ? { uri: asset } : asset || {};
+  const uri = rawAsset.uri ? String(rawAsset.uri).trim() : '';
+  if (!uri) throw new ApiError('No photo selected to upload.', 0, 'NO_PHOTO');
+
+  const name = rawAsset.fileName || rawAsset.name || 'inspection-photo.jpg';
+  const type = rawAsset.mimeType || rawAsset.type || 'image/jpeg';
+  const formData = new FormData();
+  formData.append('file', { uri, name, type });
+
+  const url = `${getActiveApiBaseUrl()}/checklists/upload-photo`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+  const text = await res.text().catch(() => '');
+  let payload = null;
+  if (text) {
+    try { payload = JSON.parse(text); } catch { payload = null; }
+  }
+  if (!res.ok) {
+    const msg = payload && (payload.message || payload.error);
+    throw new ApiError((typeof msg === 'string' ? msg : '') || messageForStatus(res.status), res.status);
+  }
+  if (payload && typeof payload === 'object' && 'success' in payload) return payload.data;
+  return payload;
+}
+
+// ---- Findings -------------------------------------------------------------
+
+/** GET /api/v1/findings — all findings. */
+export async function fetchFindingsApi(token) {
+  const data = await request('/findings', { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** GET /api/v1/findings/job/{jobId} — findings for one inspection job. */
+export async function fetchFindingsByJobIdApi(token, jobId) {
+  const data = await request(`/findings/job/${encodeURIComponent(jobId)}`, { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** GET /api/v1/findings/{id} — single finding details. */
+export async function fetchFindingByIdApi(token, id) {
+  return request(`/findings/${encodeURIComponent(id)}`, { token });
+}
+
+/** POST /api/v1/findings — CreateFindingDto. */
+export async function createFindingApi(token, body) {
+  return request('/findings', { method: 'POST', token, body });
+}
+
+/** PUT /api/v1/findings/{id} — UpdateFindingDto. */
+export async function updateFindingApi(token, id, body) {
+  return request(`/findings/${encodeURIComponent(id)}`, { method: 'PUT', token, body });
+}
+
+/** POST /api/v1/findings/{id}/responses — OwnerResponseDto ({ responseNotes }). */
+export async function submitFindingOwnerResponseApi(token, id, responseNotes) {
+  return request(`/findings/${encodeURIComponent(id)}/responses`, {
+    method: 'POST',
+    token,
+    body: { responseNotes },
+  });
+}
+
+/**
+ * POST /api/v1/findings/{id}/evidence (also aliased at /findings/uploadFindingEvidence/{id})
+ * Upload evidence file for a finding as multipart/form-data.
+ */
+export async function uploadFindingEvidenceApi(token, id, asset = {}, fields = {}) {
+  if (!token) throw new ApiError('You are not signed in.', 0, 'NO_TOKEN');
+  if (id == null) throw new ApiError('Finding id is required.', 0, 'NO_ID');
+  const rawAsset = typeof asset === 'string' ? { uri: asset } : asset || {};
+  const uri = rawAsset.uri ? String(rawAsset.uri).trim() : '';
+  if (!uri) throw new ApiError('No evidence file selected to upload.', 0, 'NO_FILE');
+
+  const name = rawAsset.fileName || rawAsset.name || 'finding-evidence.jpg';
+  const type = rawAsset.mimeType || rawAsset.type || 'image/jpeg';
+  const formData = new FormData();
+  formData.append('file', { uri, name, type });
+  Object.entries(fields || {}).forEach(([k, v]) => {
+    if (v != null && v !== '') formData.append(k, String(v));
+  });
+
+  const url = `${getActiveApiBaseUrl()}/findings/${encodeURIComponent(id)}/evidence`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+  const text = await res.text().catch(() => '');
+  let payload = null;
+  if (text) {
+    try { payload = JSON.parse(text); } catch { payload = null; }
+  }
+  if (!res.ok) {
+    const msg = payload && (payload.message || payload.error);
+    throw new ApiError((typeof msg === 'string' ? msg : '') || messageForStatus(res.status), res.status);
+  }
+  if (payload && typeof payload === 'object' && 'success' in payload) return payload.data;
+  return payload;
+}
+
+/** POST /api/v1/findings/{id}/extension-requests — CreateExtensionRequestDto. */
+export async function requestFindingExtensionApi(token, id, { requestedDays, reason }) {
+  return request(`/findings/${encodeURIComponent(id)}/extension-requests`, {
+    method: 'POST',
+    token,
+    body: { requestedDays, reason },
+  });
+}
+
+/** POST /api/v1/findings/extension-requests/{id}/resolve — ResolveExtensionRequestDto. */
+export async function resolveFindingExtensionApi(token, id, { approved, reviewerNotes }) {
+  return request(`/findings/extension-requests/${encodeURIComponent(id)}/resolve`, {
+    method: 'POST',
+    token,
+    body: { approved, ...(reviewerNotes ? { reviewerNotes } : null) },
+  });
+}
+
+/** POST /api/v1/findings/{id}/verify — VerifyFindingDto ({ status, verificationNotes }). */
+export async function verifyFindingClosureApi(token, id, { status, verificationNotes }) {
+  return request(`/findings/${encodeURIComponent(id)}/verify`, {
+    method: 'POST',
+    token,
+    body: { status, verificationNotes },
+  });
+}
+
+/** GET /api/v1/findings/evidence/{evidenceId}/download */
+export function findingEvidenceDownloadUrl(evidenceId) {
+  return `${getActiveApiBaseUrl()}/findings/evidence/${encodeURIComponent(evidenceId)}/download`;
+}
+
+/** GET /api/v1/findings/evidence/{evidenceId}/preview */
+export function findingEvidencePreviewUrl(evidenceId) {
+  return `${getActiveApiBaseUrl()}/findings/evidence/${encodeURIComponent(evidenceId)}/preview`;
+}
+
+// ---- Inspection Jobs (extended Swagger operations) ------------------------
+
+/** GET /api/v1/jobs/{id} — single inspection job details. */
+export async function fetchJobByIdApi(token, id) {
+  return request(`/jobs/${encodeURIComponent(id)}`, { token });
+}
+
+/** POST /api/v1/jobs — CreateInspectionJobDto. */
+export async function createJobApi(token, body) {
+  return request('/jobs', { method: 'POST', token, body });
+}
+
+/** POST /api/v1/jobs/{id}/review-decision — ReviewInspectionDecisionDto. */
+export async function recordJobReviewDecisionApi(token, id, body) {
+  return request(`/jobs/${encodeURIComponent(id)}/review-decision`, {
+    method: 'POST',
+    token,
+    body,
+  });
+}
+
+/** POST /api/v1/jobs/{id}/close — FinalClosureDto ({ closureNotes }). */
+export async function closeJobApi(token, id, closureNotes) {
+  return request(`/jobs/${encodeURIComponent(id)}/close`, {
+    method: 'POST',
+    token,
+    body: { closureNotes },
+  });
+}
+
+/** GET /api/v1/jobs/{id}/timeline — job workflow timeline. */
+export async function fetchJobTimelineApi(token, id) {
+  const data = await request(`/jobs/${encodeURIComponent(id)}/timeline`, { token });
+  return Array.isArray(data) ? data : [];
+}
+
+// ---- Users, Roles, Menus & Screens ----------------------------------------
+
+/** GET /api/v1/users — all users. */
+export async function fetchUsersApi(token) {
+  const data = await request('/users', { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** GET /api/v1/users/{id} — single user by id. */
+export async function fetchUserByIdApi(token, id) {
+  return request(`/users/${encodeURIComponent(id)}`, { token });
+}
+
+/** POST /api/v1/users — CreateUserDto. */
+export async function createUserApi(token, body) {
+  return request('/users', { method: 'POST', token, body });
+}
+
+/** PATCH /api/v1/users/{id}/status — toggle user active status. */
+export async function updateUserStatusApi(token, id, body) {
+  return request(`/users/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    token,
+    body,
+  });
+}
+
+/** GET /api/v1/users/roles — all roles. */
+export async function fetchRolesApi(token) {
+  const data = await request('/users/roles', { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** POST /api/v1/users/roles — CreateRoleDto. */
+export async function createRoleApi(token, body) {
+  return request('/users/roles', { method: 'POST', token, body });
+}
+
+/** GET /api/v1/users/menus — current user's navigation menus. */
+export async function fetchUserMenusApi(token) {
+  const data = await request('/users/menus', { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** GET /api/v1/users/screens — all screens. */
+export async function fetchScreensApi(token) {
+  const data = await request('/users/screens', { token });
+  return Array.isArray(data) ? data : [];
+}
+
+/** POST /api/v1/users/screens — CreateScreenDto. */
+export async function createScreenApi(token, body) {
+  return request('/users/screens', { method: 'POST', token, body });
+}
+
+/** PUT /api/v1/users/screens/{id} — UpdateScreenDto. */
+export async function updateScreenApi(token, id, body) {
+  return request(`/users/screens/${encodeURIComponent(id)}`, { method: 'PUT', token, body });
+}
+
+/** DELETE /api/v1/users/screens/{id} — delete screen by id. */
+export async function deleteScreenApi(token, id) {
+  return request(`/users/screens/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+/** PATCH /api/v1/users/screens/{id}/status — toggle screen status. */
+export async function updateScreenStatusApi(token, id, body) {
+  return request(`/users/screens/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    token,
+    body,
+  });
+}
+
+/** POST /api/v1/users/screens/reorder — ReorderScreensDto. */
+export async function reorderScreensApi(token, body) {
+  return request('/users/screens/reorder', { method: 'POST', token, body });
+}
+
+/** POST /api/v1/users/roles/assign-screens — AssignScreensToRoleDto. */
+export async function assignScreensToRoleApi(token, body) {
+  return request('/users/roles/assign-screens', { method: 'POST', token, body });
+}
+
+/**
+ * POST /api/v1/users/upload-aadhar (also aliased at /users/uploadAadhar)
+ * Upload Aadhar document/image as multipart/form-data.
+ */
+export async function uploadAadharApi(token, asset = {}) {
+  if (!token) throw new ApiError('You are not signed in.', 0, 'NO_TOKEN');
+  const rawAsset = typeof asset === 'string' ? { uri: asset } : asset || {};
+  const uri = rawAsset.uri ? String(rawAsset.uri).trim() : '';
+  if (!uri) throw new ApiError('No file selected to upload.', 0, 'NO_FILE');
+
+  const name = rawAsset.fileName || rawAsset.name || 'aadhar.jpg';
+  const type = rawAsset.mimeType || rawAsset.type || 'image/jpeg';
+  const formData = new FormData();
+  formData.append('file', { uri, name, type });
+
+  const url = `${getActiveApiBaseUrl()}/users/upload-aadhar`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+  const text = await res.text().catch(() => '');
+  let payload = null;
+  if (text) {
+    try { payload = JSON.parse(text); } catch { payload = null; }
+  }
+  if (!res.ok) {
+    const msg = payload && (payload.message || payload.error);
+    throw new ApiError((typeof msg === 'string' ? msg : '') || messageForStatus(res.status), res.status);
+  }
+  if (payload && typeof payload === 'object' && 'success' in payload) return payload.data;
+  return payload;
+}
+
+/** GET /api/v1/users/aadhar/{filename} (also aliased at /users/downloadAadhar/{filename}) */
+export function userAadharUrl(filename) {
+  if (!filename) return null;
+  const raw = String(filename).trim();
+  if (!raw) return null;
+  if (/^(https?:|file:|content:|data:)/i.test(raw)) return raw;
+  const base = getActiveApiBaseUrl();
+  const origin = base.replace(/\/api\/v\d+\/?$/i, '');
+  if (raw.startsWith('/api/')) return `${origin}${raw}`;
+  if (raw.startsWith('/')) return `${base}${raw}`;
+  return `${base}/users/aadhar/${encodeURIComponent(raw)}`;
+}
+
+// ---- Settings & Audit Logs ------------------------------------------------
+
+/** GET /api/v1/settings — all system settings. */
+export async function fetchSettingsApi(token) {
+  const data = await request('/settings', { token });
+  return Array.isArray(data) ? data : data || {};
+}
+
+/** PUT /api/v1/settings — update setting. */
+export async function updateSettingApi(token, body) {
+  return request('/settings', { method: 'PUT', token, body });
+}
+
+/** GET /api/v1/audit-logs — system audit logs. */
+export async function fetchAuditLogsApi(token, params = {}) {
+  const qs = Object.entries(params)
+    .filter(([, v]) => v != null && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+  const data = await request(`/audit-logs${qs ? `?${qs}` : ''}`, { token });
+  return Array.isArray(data) ? data : data && Array.isArray(data.items) ? data.items : [];
 }

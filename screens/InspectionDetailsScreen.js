@@ -22,6 +22,7 @@ import {
   fetchDocumentRequirementsApi,
   documentListSignature,
   countDocumentsByGroup,
+  assignmentImageUrl,
   DOC_GROUP,
   formatDate,
 } from '../services/api';
@@ -256,6 +257,24 @@ export default function InspectionDetailsScreen({ navigation }) {
   const vesselName = (job && job.vesselName) || selectedShip?.name;
   const vesselImo = job && job.vesselImo ? `IMO ${job.vesselImo}` : selectedShip?.imo;
   const vesselType = (job && job.vesselType) || selectedShip?.type;
+  const projectTitle = (job && job.projectTitle) || selectedShip?.projectTitle || null;
+  const heroAttachmentUri = assignmentImageUrl(
+    (job && (job.attachmentImageUrl || job.projectImageUrl)) ||
+      selectedShip?.attachmentImageUrl ||
+      selectedShip?.projectImageUrl
+  );
+  const heroImageSource = heroAttachmentUri ? { uri: heroAttachmentUri } : selectedShip?.image;
+  const assignedChecklists = useMemo(() => {
+    if (job && Array.isArray(job.assignedChecklists) && job.assignedChecklists.length > 0) {
+      return job.assignedChecklists;
+    }
+    if (selectedShip && Array.isArray(selectedShip.assignedChecklists)) {
+      return selectedShip.assignedChecklists;
+    }
+    return [];
+  }, [job, selectedShip]);
+  const assignmentReason =
+    (job && job.assignmentReason) || selectedShip?.assignmentReason || null;
 
   if (!selectedShip) {
     return (
@@ -282,7 +301,7 @@ export default function InspectionDetailsScreen({ navigation }) {
         <ConnectionBanner onRetry={loadDocs} />
 
         {/* Vessel image */}
-        <Image source={selectedShip.image} style={[styles.image, { height: imageH }]} resizeMode="cover" />
+        <Image source={heroImageSource} style={[styles.image, { height: imageH }]} resizeMode="cover" />
 
         {/* Vessel identity */}
         <View style={styles.titleBlock}>
@@ -319,10 +338,73 @@ export default function InspectionDetailsScreen({ navigation }) {
           </View>
         </View>
 
+        {projectTitle ? (
+          <View style={styles.jobTitleBox}>
+            <Feather name="briefcase" size={14} color={BLUE} />
+            <Text style={styles.jobTitleText} numberOfLines={2}>
+              Project: {projectTitle}
+            </Text>
+          </View>
+        ) : null}
+
         {jobTitle ? (
           <View style={styles.jobTitleBox}>
             <Feather name="info" size={14} color={BLUE} />
             <Text style={styles.jobTitleText} numberOfLines={3}>{jobTitle}</Text>
+          </View>
+        ) : null}
+
+        {assignmentReason ? (
+          <View style={styles.jobTitleBox}>
+            <Feather name="file-text" size={14} color={BLUE} />
+            <Text style={styles.jobTitleText} numberOfLines={3}>
+              Assignment note: {assignmentReason}
+            </Text>
+          </View>
+        ) : null}
+
+        {assignedChecklists.length > 0 ? (
+          <View style={styles.assignedPartsCard}>
+            <View style={styles.assignedPartsHead}>
+              <Feather name="layers" size={15} color={BLUE} />
+              <Text style={styles.assignedPartsTitle}>
+                Assigned Checklists ({assignedChecklists.length})
+              </Text>
+            </View>
+            {assignedChecklists.map((pt, index) => {
+              const partStatus = pt.status ? String(pt.status).replace(/_/g, ' ') : 'assigned';
+              const partPill = statusPill(pt.status);
+              return (
+                <View
+                  key={pt.id || `${pt.partLabel}-${index}`}
+                  style={[
+                    styles.assignedPartRow,
+                    index > 0 && styles.assignedPartRowBorder,
+                  ]}
+                >
+                  <View style={styles.assignedPartBadge}>
+                    <Text style={styles.assignedPartBadgeText}>
+                      {pt.partLabel || `Part ${String.fromCharCode(65 + index)}`}
+                    </Text>
+                  </View>
+                  <View style={styles.assignedPartInfo}>
+                    <Text style={styles.assignedPartName} numberOfLines={2}>
+                      {pt.title || pt.code || pt.partLabel}
+                    </Text>
+                    {pt.code ? (
+                      <Text style={styles.assignedPartCode} numberOfLines={1}>
+                        {pt.code}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View style={[styles.assignedPartStatus, { backgroundColor: partPill.bg }]}>
+                    <Text style={[styles.assignedPartStatusText, { color: partPill.fg }]}>
+                      {partStatus}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
           </View>
         ) : null}
 
@@ -443,6 +525,74 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   jobTitleText: { flex: 1, fontFamily: FONT_FAMILY.regular, fontSize: 13, color: '#1B4A8A', lineHeight: 18 },
+
+  assignedPartsCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    padding: 14,
+    marginTop: 12,
+  },
+  assignedPartsHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
+  assignedPartsTitle: {
+    fontFamily: FONT_FAMILY.extraBold,
+    fontSize: 14,
+    color: NAVY,
+  },
+  assignedPartRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  assignedPartRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: '#EEF2FA',
+  },
+  assignedPartBadge: {
+    backgroundColor: '#EAF2FF',
+    borderWidth: 1,
+    borderColor: '#CFE0FF',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    marginRight: 10,
+  },
+  assignedPartBadgeText: {
+    fontFamily: FONT_FAMILY.extraBold,
+    fontSize: 11.5,
+    color: BLUE,
+  },
+  assignedPartInfo: {
+    flex: 1,
+    marginRight: 8,
+  },
+  assignedPartName: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 13,
+    color: NAVY,
+  },
+  assignedPartCode: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11,
+    color: GRAY,
+    marginTop: 1,
+  },
+  assignedPartStatus: {
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  assignedPartStatusText: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 10.5,
+    textTransform: 'capitalize',
+  },
 
   // Details card
   card: {
