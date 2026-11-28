@@ -27,8 +27,6 @@ const CARD_BORDER = '#D6E2FF';
 // Account settings entries. Every row opens a real screen backed by the
 // account endpoints in services/api.js.
 const SETTINGS = [
-  { key: 'edit', icon: 'edit-2', label: 'Edit Profile', route: 'EditProfile' },
-  { key: 'password', icon: 'lock', label: 'Change Password', route: 'ChangePassword' },
   { key: 'notifications', icon: 'bell', label: 'Notifications', route: 'Notifications' },
   { key: 'help', icon: 'help-circle', label: 'Help & Support', route: 'HelpSupport' },
 ];
