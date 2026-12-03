@@ -1,53 +1,115 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, Image, StyleSheet, useWindowDimensions } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { Asset } from 'expo-asset';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import * as ExpoSplashScreen from 'expo-splash-screen';
 import AppStatusBar from '../components/AppStatusBar';
 import { useInspection } from '../services/InspectionContext';
-import { FONT_FAMILY } from '../theme/typography';
 
-const SPLASH_LOGO = require('../assets/images/ship-logo.png');
+const SPLASH_VIDEO_MODULE = require('../assets/videos/ship_splash.mp4');
 
 export default function SplashScreen({ navigation }) {
   // authReady becomes true once the stored token has been read and published, so
   // a signed-in cold start lands on the dashboard and a signed-out one on login.
   const { token, authReady } = useInspection();
-  const { width } = useWindowDimensions();
-  const logoSize = Math.min(176, Math.max(130, Math.round(width * 0.45)));
-  const [imageReady, setImageReady] = useState(false);
+  const { width, height } = useWindowDimensions();
+  const [videoFinished, setVideoFinished] = useState(false);
+  const navigatedRef = useRef(false);
 
-  useEffect(() => {
-    ExpoSplashScreen.hideAsync().catch(() => {});
-    // Safety fallback so navigation never blocks if image callback is delayed.
-    const fallback = setTimeout(() => setImageReady(true), 1200);
-    return () => clearTimeout(fallback);
+  // Prefer the local file:// URI preloaded by Asset.loadAsync in App.js so
+  // Android ExoPlayer never fails on Metro HTTP streaming / missing range headers.
+  const videoSource = useMemo(() => {
+    try {
+      const asset = Asset.fromModule(SPLASH_VIDEO_MODULE);
+      if (asset && asset.localUri) {
+        return { uri: asset.localUri };
+      }
+    } catch {
+      // Fallback to bundled module id below.
+    }
+    return SPLASH_VIDEO_MODULE;
   }, []);
 
+  const player = useVideoPlayer(videoSource, (p) => {
+    p.loop = false;
+    p.muted = true;
+    p.playbackRate = 1.4;
+    p.play();
+  });
+
+  // Compact centered dimensions preserving the video's 9:16 (720x1280) aspect ratio
+  // so the splash animation looks crisp and balanced instead of oversized.
+  const maxVideoW = Math.min(width * 0.72, 270);
+  const maxVideoH = Math.min(height * 0.58, Math.round(maxVideoW * (1280 / 720)));
+  const videoWidth = Math.round(maxVideoH * (720 / 1280));
+  const videoHeight = maxVideoH;
+
   useEffect(() => {
-    if (!authReady || !imageReady) return;
-    const t = setTimeout(() => {
-      navigation.replace(token ? 'Main' : 'Login');
-    }, 900);
-    return () => clearTimeout(t);
-  }, [authReady, imageReady, token, navigation]);
+    // Ensure native splash hides even if onFirstFrameRender is delayed.
+    const hideFallback = setTimeout(() => {
+      ExpoSplashScreen.hideAsync().catch(() => {});
+    }, 500);
+
+    // Safety fallback (3.6s video at 1.4x finishes in ~2.5s) so navigation never stalls.
+    const finishFallback = setTimeout(() => {
+      setVideoFinished(true);
+    }, 3200);
+
+    const endSub = player.addListener('playToEnd', () => {
+      setVideoFinished(true);
+    });
+
+    const statusSub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'readyToPlay') {
+        try {
+          player.play();
+        } catch {
+          // Ignore if already playing.
+        }
+      } else if (status === 'error') {
+        setVideoFinished(true);
+      }
+    });
+
+    return () => {
+      clearTimeout(hideFallback);
+      clearTimeout(finishFallback);
+      endSub.remove();
+      statusSub.remove();
+    };
+  }, [player]);
+
+  useEffect(() => {
+    if (!authReady || !videoFinished || navigatedRef.current) return;
+    navigatedRef.current = true;
+    navigation.replace(token ? 'Main' : 'Login');
+  }, [authReady, videoFinished, token, navigation]);
 
   return (
     <View style={styles.container}>
       <AppStatusBar style="dark" />
-      <Image
-        source={SPLASH_LOGO}
-        style={{ width: logoSize, height: logoSize }}
-        resizeMode="contain"
-        fadeDuration={0}
-        onLoad={() => setImageReady(true)}
-        onError={() => setImageReady(true)}
-        accessibilityLabel="SHIP official logo"
+      <VideoView
+        player={player}
+        style={{ width: videoWidth, height: videoHeight }}
+        contentFit="contain"
+        surfaceType="textureView"
+        nativeControls={false}
+        allowsPictureInPicture={false}
+        useExoShutter={false}
+        onFirstFrameRender={() => {
+          ExpoSplashScreen.hideAsync().catch(() => {});
+        }}
       />
-      <Text style={styles.title}>Ship Inspection Platform</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  title: { fontFamily: FONT_FAMILY.extraBold, color: '#12233F', fontSize: 24, marginTop: 12, textAlign: 'center' },
+  container: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
 });
