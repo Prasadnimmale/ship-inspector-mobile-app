@@ -8,7 +8,8 @@
     "backgroundColor": "#FFFFFF",
     "icon": "./assets/images/ship-logo.png",
     "assetBundlePatterns": [
-      "assets/images/*"
+      "assets/images/*",
+      "assets/videos/*"
     ],
     "ios": {
       "supportsTablet": true
@@ -48,7 +49,8 @@
       "expo-asset",
       "expo-secure-store",
       "./plugins/withNetworkSecurityConfig",
-      "expo-font"
+      "expo-font",
+      "expo-video"
     ],
     "extra": {
       "eas": {
