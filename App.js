@@ -22,6 +22,7 @@ export default function App() {
     Asset.loadAsync([
       require('./assets/images/ship-logo.png'),
       require('./assets/images/logo.png'),
+      require('./assets/videos/ship_splash.mp4'),
     ])
       .catch(() => {})
       .finally(() => setAssetsLoaded(true));
@@ -30,7 +31,6 @@ export default function App() {
   useEffect(() => {
     if ((fontsLoaded || fontError) && assetsLoaded) {
       applyGlobalTypography();
-      ExpoSplashScreen.hideAsync().catch(() => {});
     }
   }, [fontsLoaded, fontError, assetsLoaded]);
 
