@@ -35,6 +35,7 @@
     "expo-splash-screen": "~58.0.12",
     "expo-sqlite": "^58.0.14",
     "expo-status-bar": "~58.0.0",
+    "expo-video": "~58.0.14",
     "react": "19.3.0",
     "react-native": "0.88.1",
     "react-native-curved-bottom-bar": "^3.5.1",
